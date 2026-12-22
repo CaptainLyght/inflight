@@ -1761,19 +1761,32 @@
     color: #f8fafc !important;
     border: 1px solid rgba(148, 163, 184, 0.28) !important;
     border-radius: 14px !important;
-    padding: 11px 13px !important;
+    padding: 11px 44px 11px 13px !important; /* v5.0.3: room for large 36px × */
     box-shadow: 0 10px 28px rgba(0, 0, 0, 0.58) !important;
     font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif !important;
     font-size: 12.5px !important;
     line-height: 1.38 !important;
   }
+  /* v5.0.3: popup lives on <body> (see openPopupAt) so it paints ABOVE .zoom-big (885) but below sheets (960) */
   .maplibregl-popup-close-button {
-    color: #94a3b8 !important;
-    font-size: 18px !important;
-    padding: 2px 7px !important;
-    right: 2px !important;
-    top: 2px !important;
+    width: 36px !important;
+    height: 36px !important;
+    line-height: 34px !important;
+    padding: 0 !important;
+    text-align: center !important;
+    font-size: 22px !important;
+    font-weight: 700 !important;
+    color: #f8fafc !important;
+    background: rgba(255,255,255,0.12) !important;
+    border: 1px solid rgba(255,255,255,0.22) !important;
+    border-radius: 10px !important;
+    top: 6px !important;
+    right: 6px !important;
+    cursor: pointer;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
   }
+  .maplibregl-popup-close-button:active { background: rgba(255,255,255,0.28) !important; }
   .maplibregl-popup-anchor-bottom .maplibregl-popup-tip { border-top-color: rgba(11, 17, 27, 0.96) !important; }
   .maplibregl-popup-anchor-top .maplibregl-popup-tip { border-bottom-color: rgba(11, 17, 27, 0.96) !important; }
   .maplibregl-popup-anchor-left .maplibregl-popup-tip { border-right-color: rgba(11, 17, 27, 0.96) !important; }
@@ -2127,6 +2140,9 @@
       .setLngLat(lonLat)
       .setHTML(html)
       .addTo(map);
+    // v5.0.3: #map is a stacking context (z-index 1), so a popup inside it can never paint above
+    // the fixed .zoom-big +/- zones (z-index 885) — tapping × used to zoom. Move it to <body>.
+    try { const el = activePopup.getElement(); if (el && el.parentNode !== document.body) document.body.appendChild(el); } catch {}
   }
 
   function polyBoundsLonLat(polys) {
