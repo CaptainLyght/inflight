@@ -1,7 +1,7 @@
-// Flugkarte iPhone v4.2.1 — Offline PWA Service Worker
-const CORE_CACHE = "flugkarte-core-v421";
-const TILE_CACHE = "flugkarte-tiles-v421";
-const MAX_TILES = 500;
+// InFlight / Flugkarte iPhone v4.3.0 — Offline PWA Service Worker
+const CORE_CACHE = "flugkarte-core-v430";
+const TILE_CACHE = "flugkarte-tiles-v430";
+const MAX_TILES = 1500;
 
 const PRECACHE_URLS = [
   "./",
@@ -9,10 +9,20 @@ const PRECACHE_URLS = [
   "./manifest.json",
   "./bazl-seile.json",
   "./dabs-today.json",
+  "./landeplaetze-ch.json",
   "https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css",
   "https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.min.js",
   "https://unpkg.com/leaflet-rotate@0.2.8/dist/leaflet-rotate-src.js"
 ];
+
+// Switzerland z8 overview tiles (4x3 = 12 tiny JPEGs) for instant never-black Satellit & Topo underlay
+const CH_OVERVIEW_TILES = [];
+for (let x = 132; x <= 135; x++) {
+  for (let y = 89; y <= 91; y++) {
+    CH_OVERVIEW_TILES.push("https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.swissimage/default/current/3857/8/" + x + "/" + y + ".jpeg");
+    CH_OVERVIEW_TILES.push("https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.pixelkarte-farbe/default/current/3857/8/" + x + "/" + y + ".jpeg");
+  }
+}
 
 const TILE_HOSTS = [
   "wmts.geo.admin.ch",
@@ -44,10 +54,23 @@ self.addEventListener("install", (event) => {
             await cache.put(url, res.clone());
           }
         } catch (err) {
-          // Non-fatal: e.g. optional file missing on dev server
+          // Non-fatal
         }
       })
     );
+    // Warm-cache Switzerland z8 overview tiles in background (non-blocking)
+    caches.open(TILE_CACHE).then((tCache) => {
+      Promise.allSettled(
+        CH_OVERVIEW_TILES.map(async (u) => {
+          try {
+            const hit = await tCache.match(u);
+            if (hit) return;
+            const res = await fetch(new Request(u, { mode: "no-cors" }));
+            if (res && (res.ok || res.type === "opaque")) await tCache.put(u, res.clone());
+          } catch {}
+        })
+      );
+    }).catch(() => {});
     await self.skipWaiting();
   })());
 });
@@ -64,17 +87,25 @@ self.addEventListener("activate", (event) => {
   })());
 });
 
+let trimRunning = false;
 async function trimTileCache() {
+  if (trimRunning) return;
+  trimRunning = true;
   try {
     const cache = await caches.open(TILE_CACHE);
     const keys = await cache.keys();
     if (keys.length > MAX_TILES) {
       const excess = keys.length - MAX_TILES;
-      for (let i = 0; i < excess; i++) {
+      let removed = 0;
+      for (let i = 0; i < keys.length && removed < excess; i++) {
+        // Never evict Switzerland z8-z10 overview underlay tiles
+        if (/\/3857\/(8|9|10)\//.test(keys[i].url)) continue;
         await cache.delete(keys[i]);
+        removed++;
       }
     }
   } catch {}
+  trimRunning = false;
 }
 
 function isTileHost(host) {
@@ -108,12 +139,12 @@ async function networkFirstWithCache(request, cacheName, fallbackKeys = []) {
 
 async function cacheFirstWithNetwork(request, cacheName, isTile) {
   const cache = await caches.open(cacheName);
-  const cached = await cache.match(request);
+  const cached = await cache.match(request, { ignoreSearch: !isTile });
   if (cached) return cached;
   try {
     const res = await fetch(request);
     if (res && (res.ok || res.type === "opaque")) {
-      await cache.put(request, res.clone());
+      cache.put(request, res.clone()).catch(() => {});
       if (isTile) trimTileCache();
     }
     return res;
@@ -146,14 +177,18 @@ self.addEventListener("fetch", (event) => {
 
   // 2. Static same-origin data & CDN libraries -> Cache-first
   if (
-    (isSameOrigin && (url.pathname.endsWith("/bazl-seile.json") || url.pathname.endsWith("/manifest.json"))) ||
+    (isSameOrigin && (
+      url.pathname.endsWith("/bazl-seile.json") ||
+      url.pathname.endsWith("/landeplaetze-ch.json") ||
+      url.pathname.endsWith("/manifest.json")
+    )) ||
     isStaticCdnHost(url.hostname)
   ) {
     event.respondWith(cacheFirstWithNetwork(req, CORE_CACHE, false));
     return;
   }
 
-  // 3. Map tiles (Swisstopo, Esri, OpenTopoMap, kk7) -> Cache-first with 500-tile LRU cap
+  // 3. Map tiles (Swisstopo, Esri, OpenTopoMap, kk7) -> Cache-first (< 5ms) with 1500-tile cap
   if (isTileHost(url.hostname)) {
     event.respondWith(cacheFirstWithNetwork(req, TILE_CACHE, true));
     return;
