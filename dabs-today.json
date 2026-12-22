@@ -1,0 +1,127 @@
+{
+  "date": "2026-12-22",
+  "generatedAt": "2026-12-22T07:58:45+01:00",
+  "source": "Skyguide DABS (skybriefing.com)",
+  "sourceUrl": "https://www.skybriefing.com/en/dabs",
+  "dabsVersion": 1,
+  "dabsGenerated": "21.12.2026 14:22 UTC",
+  "activeMilIds": [],
+  "milStatusKnown": false,
+  "activeLsrs": [
+    {
+      "id": "lsr-lsd12",
+      "name": "LSD12",
+      "type": "LSR",
+      "active": true,
+      "lower": "GND",
+      "upper": "3000m",
+      "timeWindow": "08:00–12:00 LT",
+      "note": "/ 9850ft   470140N 0085126E     3.6KM / 2.0NM        D-AREA LSD12 SIHLTAL ACT.",
+      "notam": "LSD12"
+    }
+  ],
+  "notamRows": {
+    "chartSide": [
+      {
+        "notam": "LSD12",
+        "validityUtc": "0700-1100",
+        "lower": "GND",
+        "upper": "3000m",
+        "center": null,
+        "radiusNm": null,
+        "text": "/ 9850ft   470140N 0085126E     3.6KM / 2.0NM        D-AREA LSD12 SIHLTAL ACT."
+      }
+    ],
+    "notShownOnChart": [
+      {
+        "notam": "W3286/26",
+        "validityUtc": "0000-2359",
+        "lower": "FL130",
+        "upper": "FL150",
+        "center": [
+          46.75,
+          8.133333
+        ],
+        "radiusNm": 98.1,
+        "text": "MIL OFF: UPPER LIMIT AIRSPACE ECHO OVER ALPS FL150. REF VFR MANUAL GEN 1-0-5 PARAGRAPH 6."
+      }
+    ]
+  },
+  "chartAnalysis": {
+    "available": true,
+    "redPixelsTotal": 23558,
+    "componentsOutsideLegend": 122,
+    "largeRedComponents": [
+      {
+        "areaPx": 347,
+        "x": 3099,
+        "y": 1297,
+        "w": 24,
+        "h": 35,
+        "cx": 3105.5273775216137,
+        "cy": 1318.2622478386168,
+        "approxCenter": [
+          46.8831,
+          8.7868
+        ]
+      },
+      {
+        "areaPx": 593,
+        "x": 3126,
+        "y": 1296,
+        "w": 28,
+        "h": 37,
+        "cx": 3139.745362563238,
+        "cy": 1314.202360876897,
+        "approxCenter": [
+          46.8861,
+          8.8217
+        ]
+      },
+      {
+        "areaPx": 605,
+        "x": 3160,
+        "y": 1297,
+        "w": 29,
+        "h": 35,
+        "cx": 3172.5190082644626,
+        "cy": 1313.9404958677685,
+        "approxCenter": [
+          46.8863,
+          8.8551
+        ]
+      },
+      {
+        "areaPx": 451,
+        "x": 3220,
+        "y": 1297,
+        "w": 23,
+        "h": 35,
+        "cx": 3232.0266075388026,
+        "cy": 1315.0842572062083,
+        "approxCenter": [
+          46.8854,
+          8.9157
+        ]
+      },
+      {
+        "areaPx": 1520,
+        "x": 3099,
+        "y": 1344,
+        "w": 58,
+        "h": 92,
+        "cx": 3121.1572368421052,
+        "cy": 1385.7052631578947,
+        "approxCenter": [
+          46.8339,
+          8.8027
+        ]
+      }
+    ],
+    "georeferenced": true
+  },
+  "notes": [
+    "W3286/26 (0000-2359 UTC, FL130–FL150): MIL OFF: UPPER LIMIT AIRSPACE ECHO OVER ALPS FL150. REF VFR MANUAL GEN 1-0-5 PARAGRAPH 6."
+  ],
+  "summary": "1 aktive LSR · Firings/AIP-Areas/Warnings: 1 · rote Aktiv-Flächen auf DABS-Karte: 5 · MIL CTR/TMA-Status nicht separat im DABS-Text ausgewiesen"
+}

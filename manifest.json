@@ -1,0 +1,26 @@
+{
+  "name": "InFlight",
+  "short_name": "InFlight",
+  "description": "Minimalist offline-capable Swiss paragliding flight map with live airspaces, DABS, MeteoSchweiz wind, FLARM/FANET & automatic flight logbook.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#090d14",
+  "theme_color": "#090d14",
+  "lang": "de-CH",
+  "icons": [
+    {
+      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'%3E%3Crect width='192' height='192' rx='44' fill='%23090d14'/%3E%3Cpath d='M96 30L152 148L96 120L40 148Z' fill='%2338bdf8' stroke='%23ffffff' stroke-width='6' stroke-linejoin='round'/%3E%3C/svg%3E",
+      "sizes": "192x192",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='112' fill='%23090d14'/%3E%3Cpath d='M256 76L408 396L256 320L104 396Z' fill='%2338bdf8' stroke='%23ffffff' stroke-width='16' stroke-linejoin='round'/%3E%3C/svg%3E",
+      "sizes": "512x512",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
