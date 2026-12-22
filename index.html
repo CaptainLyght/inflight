@@ -1884,7 +1884,7 @@
 <div id="menuSheet" class="sheet">
   <div class="sheet-handle"></div>
   <div class="sheet-head">
-    <div class="sheet-title">⚙️ Einstellungen <span style="font-size:11px;font-weight:700;color:#38bdf8;margin-left:4px;">v4.3</span></div>
+    <div class="sheet-title">⚙️ Einstellungen <span style="font-size:11px;font-weight:700;color:#38bdf8;margin-left:4px;">Version Beta</span></div>
     <button class="sheet-close" data-close>✕</button>
   </div>
 
@@ -3730,7 +3730,7 @@
     const e3 = document.getElementById("hdgDeg2"); if (e3) e3.textContent = hdgOk ? (String(hdgInt).padStart(3, "0") + "°") : "---°";
     const e4 = document.getElementById("hdgCard2"); if (e4) e4.textContent = card;
     const arr = document.getElementById("hdgArrow2");
-    if (arr && hdgOk) arr.style.transform = "rotate(" + hdgInt + "deg)";
+    if (arr && hdgOk) arr.style.transform = "rotate(" + window.__kursArrowDeg(hdgInt) + "deg)";
     const pill = document.getElementById("gpsPill2");
     if (pill && pillText) {
       pill.textContent = pillText;
@@ -4214,6 +4214,18 @@
   function shortestAngleDiff(fromDeg, toDeg) {
     return ((toDeg - fromDeg + 540) % 360) - 180;
   }
+  // v5.0.4: Bottom KURS arrow = heading relative to the CURRENT map orientation.
+  // Course-Up (default): map bearing == heading -> arrow points UP (direction you face).
+  // North-Up: bearing 0 -> arrow points to the compass heading on the map.
+  window.__kursArrowLastHdg = null;
+  window.__kursArrowDeg = function (h) {
+    if (typeof h === "number" && isFinite(h)) window.__kursArrowLastHdg = ((h % 360) + 360) % 360;
+    const hh = window.__kursArrowLastHdg;
+    if (hh == null) return 0;
+    let b = 0;
+    try { const m = window.__map || (typeof map !== "undefined" ? map : null); if (m) b = m.getBearing() || 0; } catch (_) {}
+    return Math.round(((hh - b) % 360 + 360) % 360) % 360;
+  };
   let smoothCompass = null;
   let lastHudTextAt = 0;
   function onDeviceCompass(e) {
@@ -4246,7 +4258,7 @@
       const d2 = document.getElementById("hdgDeg2"), c2 = document.getElementById("hdgCard2"), a2 = document.getElementById("hdgArrow2");
       if (d2) d2.textContent = degStr;
       if (c2) c2.textContent = cardStr;
-      if (a2) a2.style.transform = "rotate(" + rounded + "deg)";
+      if (a2) a2.style.transform = "rotate(" + window.__kursArrowDeg(rounded) + "deg)";
     }
   }
 
@@ -4937,6 +4949,7 @@
     function updateRotUI() {
       const b = map.getBearing() || 0;
       if (rotNeedle) rotNeedle.style.transform = "rotate(" + (-b).toFixed(1) + "deg)";
+      { const ka = document.getElementById("hdgArrow2"); if (ka && typeof window.__kursArrowDeg === "function") ka.style.transform = "rotate(" + window.__kursArrowDeg(null) + "deg)"; }
       if (rotLabel) {
         const nextTxt = rotMode === "course" ? "KURS ↑" : (rotMode === "north" ? "NORD ↑" : (Math.round(((b % 360) + 360) % 360) + "°"));
         if (nextTxt !== lastRotLabelText) {
