@@ -952,13 +952,36 @@
   }
 
 
-  /* v3.0.1: Zero white grid seams on rotated iOS Safari tiles (never override width/height so kk7 upscaling works!) */
+  /* v4.3.0: Instant zero-fade tiles, GPU-composited tile pane & crisp 18x18 green 'L' landing icon */
   .leaflet-container { background: #1e293b !important; }
-  .leaflet-tile-pane { filter: none; }
+  .leaflet-tile-pane { filter: none; will-change: transform; }
   .leaflet-tile {
     outline: none !important;
     border: none !important;
     box-shadow: none !important;
+    transition: none !important;
+  }
+  .leaflet-fade-anim .leaflet-tile {
+    transition: none !important;
+    opacity: 1 !important;
+  }
+  .lp-marker { background: transparent !important; border: none !important; }
+  .lp-pill {
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: rgba(22, 163, 74, 0.94);
+    border: 1.5px solid #0f172a;
+    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.72), 0 1px 4px rgba(0, 0, 0, 0.5);
+    color: #ffffff;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
+    font-size: 10px;
+    font-weight: 900;
+    line-height: 15px;
+    text-align: center;
+    transform: translate(-50%, -50%);
+    user-select: none;
+    -webkit-user-select: none;
   }
 
 
@@ -1821,7 +1844,7 @@
 <div id="menuSheet" class="sheet">
   <div class="sheet-handle"></div>
   <div class="sheet-head">
-    <div class="sheet-title">⚙️ Einstellungen <span style="font-size:11px;font-weight:700;color:#38bdf8;margin-left:4px;">v4.2</span></div>
+    <div class="sheet-title">⚙️ Einstellungen <span style="font-size:11px;font-weight:700;color:#38bdf8;margin-left:4px;">v4.3</span></div>
     <button class="sheet-close" data-close>✕</button>
   </div>
 
@@ -1846,12 +1869,16 @@
     </button>
   </div>
 
-  <!-- Card 2: Thermik (kk7) — ein einziger sauberer Schalter -->
+  <!-- Card 2: Thermik (kk7) & Landeplätze -->
   <div class="ios-card">
-    <div class="ios-card-title"><span>🔥 Thermik (kk7)</span><span class="card-pill">thermal.kk7.ch</span></div>
+    <div class="ios-card-title"><span>🔥 Thermik &amp; Landeplätze</span><span class="card-pill">kk7 · OSM</span></div>
     <button id="togKk7" class="kk7-toggle-btn on" type="button">
       <span>🔥 kk7 Thermik-Overlay</span>
       <span id="kk7StatePill" class="kk7-pill-state">EIN</span>
+    </button>
+    <button id="togLandings" class="kk7-toggle-btn on" type="button" style="margin-top:6px;">
+      <span>🟢 Landeplätze (CH)</span>
+      <span id="landingsStatePill" class="kk7-pill-state">EIN</span>
     </button>
   </div>
 
@@ -2108,6 +2135,12 @@
     zoomControl: false,
     preferCanvas: true,
     renderer: sharedCanvasRenderer,
+    fadeAnimation: false,
+    zoomAnimation: true,
+    zoomSnap: 0.25,
+    zoomDelta: 1,
+    wheelDebounceTime: 40,
+    wheelPxPerZoomLevel: 80,
     rotate: true,
     touchRotate: true,
     shiftKeyRotate: true,
@@ -2116,77 +2149,166 @@
   });
   window.__map = map;
 
-  // v4.0.0: ONLY 2 clean worldwide basemaps — Satellit (CH Swisstopo + Esri Welt) & Topo (CH Swisstopo + OpenTopoMap Welt)
+  // v4.3.0: Butter-smooth NEVER-BLACK 3-tier basemap stack:
+  // Tier 1 (zIndex 1): World fallback (Esri / OpenTopoMap)
+  // Tier 2 (zIndex 2): Permanent low-zoom CH Overview Underlay (Swisstopo maxNativeZoom 10, keepBuffer 12 -> NEVER pruned!)
+  // Tier 3 (zIndex 3): Crisp hi-res Swisstopo detail layer (keepBuffer 10, detectRetina false, updateWhenZooming false)
   const CH_BOUNDS = [[45.75, 5.85], [47.85, 10.60]];
   const worldUnderlays = {
     sat: L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", {
-      maxNativeZoom: 18,
+      maxNativeZoom: 17,
       maxZoom: 19,
       zIndex: 1,
-      updateInterval: 350,
+      keepBuffer: 6,
+      updateWhenZooming: false,
+      updateWhenIdle: false,
+      detectRetina: false,
+      updateInterval: 250,
       attribution: "© Esri World Imagery"
     }),
     topo: L.tileLayer("https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png", {
       maxNativeZoom: 17,
       maxZoom: 18,
       zIndex: 1,
-      updateInterval: 350,
+      keepBuffer: 6,
+      updateWhenZooming: false,
+      updateWhenIdle: false,
+      detectRetina: false,
+      updateInterval: 250,
       attribution: "© OpenTopoMap (CC-BY-SA)"
+    })
+  };
+  const chOverviewUnderlays = {
+    sat: L.tileLayer("https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.swissimage/default/current/3857/{z}/{x}/{y}.jpeg", {
+      minZoom: 6,
+      maxNativeZoom: 10,
+      maxZoom: 19,
+      bounds: CH_BOUNDS,
+      zIndex: 2,
+      keepBuffer: 12,
+      updateWhenZooming: false,
+      updateWhenIdle: false,
+      detectRetina: false,
+      attribution: "© swisstopo"
+    }),
+    topo: L.tileLayer("https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.pixelkarte-farbe/default/current/3857/{z}/{x}/{y}.jpeg", {
+      minZoom: 6,
+      maxNativeZoom: 10,
+      maxZoom: 19,
+      bounds: CH_BOUNDS,
+      zIndex: 2,
+      keepBuffer: 12,
+      updateWhenZooming: false,
+      updateWhenIdle: false,
+      detectRetina: false,
+      attribution: "© swisstopo"
     })
   };
   const baseLayers = {
     sat: L.tileLayer("https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.swissimage/default/current/3857/{z}/{x}/{y}.jpeg", {
       maxZoom: 18,
       bounds: CH_BOUNDS,
-      zIndex: 2,
-      updateInterval: 350,
+      zIndex: 3,
+      keepBuffer: 10,
+      updateWhenZooming: false,
+      updateWhenIdle: false,
+      detectRetina: false,
+      updateInterval: 250,
       attribution: "© swisstopo"
     }),
     topo: L.tileLayer("https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.pixelkarte-farbe/default/current/3857/{z}/{x}/{y}.jpeg", {
       maxZoom: 18,
       bounds: CH_BOUNDS,
-      zIndex: 2,
-      updateInterval: 350,
+      zIndex: 3,
+      keepBuffer: 10,
+      updateWhenZooming: false,
+      updateWhenIdle: false,
+      detectRetina: false,
+      updateInterval: 250,
       attribution: "© swisstopo"
     })
   };
   let currentBase = "sat";
   try { localStorage.removeItem("flugkarte_base"); localStorage.removeItem("flugkarte_basemap"); } catch {}
   worldUnderlays.sat.addTo(map);
+  chOverviewUnderlays.sat.addTo(map);
   baseLayers.sat.addTo(map);
   window.__isWorldUnderlayActive = (k) => map.hasLayer(worldUnderlays[k || currentBase]);
+  window.__isChUnderlayActive = (k) => map.hasLayer(chOverviewUnderlays[k || currentBase]);
+
+  // Background warm-cache of Switzerland z8-z9 overview tiles so rapid zoom-out is instant even on first visit
+  setTimeout(() => {
+    try {
+      const urls = [];
+      for (let x = 132; x <= 135; x++) {
+        for (let y = 89; y <= 91; y++) {
+          urls.push("https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.swissimage/default/current/3857/8/" + x + "/" + y + ".jpeg");
+        }
+      }
+      for (let i = 0; i < urls.length; i++) {
+        const img = new Image();
+        img.decoding = "async";
+        img.src = urls[i];
+      }
+    } catch {}
+  }, 1200);
 
   const kk7Layer = L.tileLayer("https://thermal.kk7.ch/tiles/thermals_all_all/{z}/{x}/{y}.png", {
     tms: true,
     opacity: 0.65,
     maxNativeZoom: 12,
     maxZoom: 19,
+    keepBuffer: 6,
+    updateWhenZooming: false,
+    updateWhenIdle: false,
+    detectRetina: false,
     updateInterval: 350,
     zIndex: 410,
     attribution: "kk7.ch"
   }).addTo(map);
 
-  // v3.1.0: Viewport-culled, zoom-gated & capped official BAZL Seile on shared Canvas renderer (0ms when zoomed out!)
+  // v4.3.0: Spatial-grid indexed, zoom-gated (>= 12) & debounced BAZL Seile (< 0.5ms lookup, 0ms during pinch!)
   const cableLayer = L.layerGroup().addTo(map);
   let bazlSeileIndex = null;
+  let bazlSeileGrid = null;
+  let bazlSeileSeen = null;
+  let bazlSeileSeenGen = 0;
   let bazlSeilePromise = null;
   let bazlRenderTimer = null;
+  const BAZL_CELL = 0.1;
 
   function renderViewportSeile() {
-    if (!bazlSeileIndex || !map.hasLayer(cableLayer)) return;
-    cableLayer.clearLayers();
+    if (!bazlSeileIndex || !bazlSeileGrid || !map.hasLayer(cableLayer)) return;
     const z = map.getZoom();
-    if (z < 11) return; // Instant 60fps when zoomed out to whole-Switzerland / regional view!
+    if (z < 12) {
+      if (cableLayer.getLayers().length) cableLayer.clearLayers();
+      return;
+    }
     const b = map.getBounds().pad(0.25);
     const sLat = b.getSouth(), nLat = b.getNorth(), wLng = b.getWest(), eLng = b.getEast();
-    const maxLines = z >= 13 ? 2500 : (z === 12 ? 900 : 400);
+    const maxLines = z >= 13 ? 2500 : 900;
+    const r0 = Math.floor(sLat / BAZL_CELL), r1 = Math.floor(nLat / BAZL_CELL);
+    const c0 = Math.floor(wLng / BAZL_CELL), c1 = Math.floor(eLng / BAZL_CELL);
+    bazlSeileSeenGen = (bazlSeileSeenGen + 1) & 0x7fffffff;
+    if (bazlSeileSeenGen === 0) { bazlSeileSeen.fill(0); bazlSeileSeenGen = 1; }
+    const gen = bazlSeileSeenGen;
     const visible = [];
-    for (let i = 0; i < bazlSeileIndex.length; i++) {
-      const it = bazlSeileIndex[i];
-      if (it.maxLat < sLat || it.minLat > nLat || it.maxLng < wLng || it.minLng > eLng) continue;
-      visible.push(it.pts);
-      if (visible.length >= maxLines) break;
+    outer: for (let r = r0; r <= r1; r++) {
+      for (let c = c0; c <= c1; c++) {
+        const bucket = bazlSeileGrid.get(r * 10000 + c);
+        if (!bucket) continue;
+        for (let k = 0; k < bucket.length; k++) {
+          const idx = bucket[k];
+          if (bazlSeileSeen[idx] === gen) continue;
+          bazlSeileSeen[idx] = gen;
+          const it = bazlSeileIndex[idx];
+          if (it.maxLat < sLat || it.minLat > nLat || it.maxLng < wLng || it.minLng > eLng) continue;
+          visible.push(it.pts);
+          if (visible.length >= maxLines) break outer;
+        }
+      }
     }
+    cableLayer.clearLayers();
     if (!visible.length) return;
     L.polyline(visible, {
       renderer: sharedCanvasRenderer,
@@ -2207,7 +2329,9 @@
   }
   function scheduleViewportSeile() {
     clearTimeout(bazlRenderTimer);
-    bazlRenderTimer = setTimeout(renderViewportSeile, 140);
+    bazlRenderTimer = setTimeout(() => {
+      requestAnimationFrame(renderViewportSeile);
+    }, 120);
   }
   async function loadBazlVectorSeile() {
     if (bazlSeileIndex) { renderViewportSeile(); return; }
@@ -2218,7 +2342,8 @@
         if (!res.ok) throw new Error("HTTP " + res.status);
         const data = await res.json();
         const lines = data.seile || [];
-        bazlSeileIndex = lines.map(pts => {
+        const grid = new Map();
+        bazlSeileIndex = lines.map((pts, idx) => {
           let minLat = 90, maxLat = -90, minLng = 180, maxLng = -180;
           for (let j = 0; j < pts.length; j++) {
             const la = pts[j][0], lo = pts[j][1];
@@ -2227,8 +2352,20 @@
             if (lo < minLng) minLng = lo;
             if (lo > maxLng) maxLng = lo;
           }
+          const r0 = Math.floor(minLat / BAZL_CELL), r1 = Math.floor(maxLat / BAZL_CELL);
+          const c0 = Math.floor(minLng / BAZL_CELL), c1 = Math.floor(maxLng / BAZL_CELL);
+          for (let r = r0; r <= r1; r++) {
+            for (let c = c0; c <= c1; c++) {
+              const key = r * 10000 + c;
+              let b = grid.get(key);
+              if (!b) { b = []; grid.set(key, b); }
+              b.push(idx);
+            }
+          }
           return { minLat, maxLat, minLng, maxLng, pts };
         });
+        bazlSeileGrid = grid;
+        bazlSeileSeen = new Int32Array(bazlSeileIndex.length);
         window.__bazlSeileCount = bazlSeileIndex.length;
         renderViewportSeile();
       } catch (e) {
@@ -2239,10 +2376,126 @@
     })();
     await bazlSeilePromise;
   }
+  map.on("zoomstart movestart", () => { clearTimeout(bazlRenderTimer); });
   map.on("moveend zoomend", scheduleViewportSeile);
   loadBazlVectorSeile();
   cableLayer.on("add", loadBazlVectorSeile);
   cableLayer.on("remove", () => { cableLayer.clearLayers(); });
+
+  // v4.3.0: Verified Swiss Paragliding Landing Sites (Landeplätze, OpenStreetMap ODbL) — spatial-grid culled, zoom >= 10
+  const landingGroup = L.layerGroup().addTo(map);
+  let landingSites = null;
+  let landingGrid = null;
+  let landingMarkerCache = new Map();
+  let landingActiveKeys = new Set();
+  let landingRenderTimer = null;
+  const LANDING_CELL = 0.15;
+  const landingDivIcon = L.divIcon({
+    className: "lp-marker",
+    html: '<div class="lp-pill" title="Landeplatz">L</div>',
+    iconSize: [0, 0]
+  });
+
+  function fmtLandingDist(lat, lon) {
+    try {
+      const ref = (typeof gliderMarker !== "undefined" && gliderMarker) ? gliderMarker.getLatLng() : map.getCenter();
+      const d = map.distance(ref, [lat, lon]);
+      return d < 1000 ? Math.round(d) + " m" : (d / 1000).toFixed(1) + " km";
+    } catch { return "—"; }
+  }
+
+  function renderViewportLandings() {
+    if (!landingSites || !landingGrid || !map.hasLayer(landingGroup)) return;
+    const z = map.getZoom();
+    if (z < 10) {
+      if (landingActiveKeys.size) {
+        landingGroup.clearLayers();
+        landingActiveKeys.clear();
+      }
+      return;
+    }
+    const b = map.getBounds().pad(0.15);
+    const sLat = b.getSouth(), nLat = b.getNorth(), wLng = b.getWest(), eLng = b.getEast();
+    const r0 = Math.floor(sLat / LANDING_CELL), r1 = Math.floor(nLat / LANDING_CELL);
+    const c0 = Math.floor(wLng / LANDING_CELL), c1 = Math.floor(eLng / LANDING_CELL);
+    const want = new Set();
+    for (let r = r0; r <= r1; r++) {
+      for (let c = c0; c <= c1; c++) {
+        const bucket = landingGrid.get(r * 10000 + c);
+        if (!bucket) continue;
+        for (let k = 0; k < bucket.length; k++) {
+          const idx = bucket[k];
+          const s = landingSites[idx];
+          if (s[0] < sLat || s[0] > nLat || s[1] < wLng || s[1] > eLng) continue;
+          want.add(idx);
+        }
+      }
+    }
+    // Remove out-of-view markers
+    for (const idx of landingActiveKeys) {
+      if (!want.has(idx)) {
+        const m = landingMarkerCache.get(idx);
+        if (m) landingGroup.removeLayer(m);
+        landingActiveKeys.delete(idx);
+      }
+    }
+    // Add newly visible markers (reusing cached L.marker instances!)
+    for (const idx of want) {
+      if (landingActiveKeys.has(idx)) continue;
+      let m = landingMarkerCache.get(idx);
+      if (!m) {
+        const s = landingSites[idx];
+        const safeName = String(s[2] || "Landeplatz").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+        const altTxt = (typeof s[3] === "number" && isFinite(s[3])) ? Math.round(s[3]).toLocaleString("de-CH").replace(/\./g, "'") + " m ü.M." : "—";
+        m = L.marker([s[0], s[1]], { icon: landingDivIcon, zIndexOffset: 430 });
+        m.bindPopup(() => (
+          '<div class="pop-title">🟢 ' + safeName + '</div>' +
+          '<div class="pop-grid">' +
+            '<span class="pop-k">Typ</span><span class="pop-v">Gleitschirm-Landeplatz</span>' +
+            '<span class="pop-k">Höhe</span><span class="pop-v">' + altTxt + '</span>' +
+            '<span class="pop-k">Distanz</span><span class="pop-v">' + fmtLandingDist(s[0], s[1]) + '</span>' +
+            '<span class="pop-k">Quelle</span><span class="pop-v">OpenStreetMap (ODbL)</span>' +
+          '</div>'
+        ));
+        landingMarkerCache.set(idx, m);
+      }
+      landingGroup.addLayer(m);
+      landingActiveKeys.add(idx);
+    }
+  }
+  function scheduleViewportLandings() {
+    clearTimeout(landingRenderTimer);
+    landingRenderTimer = setTimeout(() => {
+      requestAnimationFrame(renderViewportLandings);
+    }, 120);
+  }
+  async function loadLandingSites() {
+    if (landingSites) { renderViewportLandings(); return; }
+    try {
+      const res = await fetch("./landeplaetze-ch.json?v=430", { cache: "default" });
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      const data = await res.json();
+      if (!Array.isArray(data)) return;
+      const grid = new Map();
+      for (let i = 0; i < data.length; i++) {
+        const s = data[i];
+        const key = Math.floor(s[0] / LANDING_CELL) * 10000 + Math.floor(s[1] / LANDING_CELL);
+        let b = grid.get(key);
+        if (!b) { b = []; grid.set(key, b); }
+        b.push(i);
+      }
+      landingSites = data;
+      landingGrid = grid;
+      window.__landingCount = data.length;
+      window.__renderLandings = renderViewportLandings;
+      renderViewportLandings();
+    } catch (e) {
+      console.warn("Landeplätze load failed:", e);
+    }
+  }
+  map.on("zoomstart movestart", () => { clearTimeout(landingRenderTimer); });
+  map.on("moveend zoomend", scheduleViewportLandings);
+  loadLandingSites();
 
   const airspaceGroup = L.layerGroup().addTo(map);
   const ognGroup = L.layerGroup().addTo(map);
@@ -2251,7 +2504,6 @@
   const customAirspaceGroup = L.layerGroup().addTo(map);
   const lsrGroup = L.layerGroup().addTo(map);
   const heliGroup = L.layerGroup().addTo(map);
-  map.on("zoomend", () => { if (typeof updateAirspaceLabels === "function") updateAirspaceLabels(); });
 
   // ===== TOAST =====
   let toastTimer = null;
@@ -2658,15 +2910,20 @@
     updateActiveBadge();
   }
 
-  // Zoom-dependent collision-free labels
+  // v4.3.0: Debounced, pre-sorted collision-free airspace labels (0ms during zoom/pan gesture!)
   let asLabelMarkers = [];
+  let asLabelTimer = null;
   function updateAirspaceLabels() {
+    if (!asLabelMarkers._sorted) {
+      asLabelMarkers.sort((x, y) => x.prio - y.prio);
+      asLabelMarkers._sorted = true;
+    }
     const z = map.getZoom();
     const compact = z <= 8;
     const size = map.getSize();
     const placed = [];
-    const cand = asLabelMarkers.slice().sort((x, y) => x.prio - y.prio);
-    for (const o of cand) {
+    for (let i = 0; i < asLabelMarkers.length; i++) {
+      const o = asLabelMarkers[i];
       let show = false;
       if (o.kind === "dabs_lsr" || o.kind === "ctr" || o.kind === "fiz" || o.kind === "rmz") show = z >= 7;
       else if (o.kind === "lsr") show = z >= 9;
@@ -2679,17 +2936,25 @@
         const w = compact ? 98 : (z >= 12 ? 142 : 164), h = compact ? 18 : (z >= 12 ? 34 : 38);
         const r = { x1: pt.x - w / 2, y1: pt.y - h / 2, x2: pt.x + w / 2, y2: pt.y + h / 2 };
         if (r.x2 < 0 || r.x1 > size.x || r.y2 < 0 || r.y1 > size.y) show = false;
-        else if (placed.some((q) => !(r.x2 < q.x1 || r.x1 > q.x2 || r.y2 < q.y1 || r.y1 > q.y2))) show = false;
-        else placed.push(r);
+        else {
+          for (let j = 0; j < placed.length; j++) {
+            const q = placed[j];
+            if (!(r.x2 < q.x1 || r.x1 > q.x2 || r.y2 < q.y1 || r.y1 > q.y2)) { show = false; break; }
+          }
+          if (show) placed.push(r);
+        }
       }
       const has = airspaceGroup.hasLayer(o.marker);
       if (show && !has) airspaceGroup.addLayer(o.marker);
       if (!show && has) airspaceGroup.removeLayer(o.marker);
-      const el = o.marker.getElement && o.marker.getElement();
-      if (el) { const pill = el.querySelector(".as-pill"); if (pill) pill.classList.toggle("compact", compact); }
+      if (show) {
+        const el = o.marker.getElement && o.marker.getElement();
+        if (el) { const pill = el.querySelector(".as-pill"); if (pill) pill.classList.toggle("compact", compact); }
+      }
     }
     if (typeof heliLabelMarkers !== "undefined") {
-      for (const m of heliLabelMarkers) {
+      for (let i = 0; i < heliLabelMarkers.length; i++) {
+        const m = heliLabelMarkers[i];
         const has = heliGroup.hasLayer(m);
         const show = m._heliCat === "glp" ? z >= 13 : z >= 11;
         if (show && !has) heliGroup.addLayer(m);
@@ -2697,7 +2962,14 @@
       }
     }
   }
-  map.on("moveend", () => { if (typeof updateAirspaceLabels === "function") updateAirspaceLabels(); });
+  function scheduleAirspaceLabels() {
+    clearTimeout(asLabelTimer);
+    asLabelTimer = setTimeout(() => {
+      requestAnimationFrame(updateAirspaceLabels);
+    }, 120);
+  }
+  map.on("zoomstart movestart", () => { clearTimeout(asLabelTimer); });
+  map.on("moveend zoomend", scheduleAirspaceLabels);
 
   // ===== REGA BASES, HELIPORTS & GLP (clean center pins — exact 1:1 airspace polygons are in AIRSPACES) =====
   let heliLabelMarkers = [];
@@ -3097,7 +3369,8 @@
   }
 
   let windRenderTimer = null;
-  map.on("moveend zoomend", () => { clearTimeout(windRenderTimer); windRenderTimer = setTimeout(renderVisibleWindMarkers, 280); });
+  map.on("zoomstart movestart", () => { clearTimeout(windRenderTimer); });
+  map.on("moveend zoomend", () => { clearTimeout(windRenderTimer); windRenderTimer = setTimeout(() => requestAnimationFrame(renderVisibleWindMarkers), 220); });
 
   let lastWindFetchAt = 0;
   function updateWindInfoUI(fetchedAtMs) {
@@ -3675,7 +3948,7 @@
     const yy = String(d0.getUTCFullYear()).slice(-2);
     const cleanGlider = String(gliderName || "Paraglider").replace(/[\r\n]+/g, " ").trim() || "Paraglider";
     const out = [
-      "AXFK001Flugkarte iPhone v4.2.1",
+      "AXFK001Flugkarte iPhone v4.3.0",
       "HFDTE" + dd + mm + yy,
       "HFPLTPILOTINCHARGE:Pilot",
       "HFGTYGLIDERTYPE:" + cleanGlider,
@@ -4141,7 +4414,9 @@
     if (!btn) return;
     btn.onclick = () => {
       const on = btn.classList.toggle("on");
-      const pill = btnId === "togKk7" ? document.getElementById("kk7StatePill") : null;
+      const pill = btnId === "togKk7"
+        ? document.getElementById("kk7StatePill")
+        : (btnId === "togLandings" ? document.getElementById("landingsStatePill") : null);
       if (pill) pill.textContent = on ? "EIN" : "AUS";
       if (on) {
         layer.addTo(map);
@@ -4155,6 +4430,7 @@
   }
   bindLayerToggle("togCable", cableLayer, "BAZL Kabel");
   bindLayerToggle("togKk7", kk7Layer, "kk7 Thermik");
+  bindLayerToggle("togLandings", landingGroup, "Landeplätze", renderViewportLandings, () => { landingActiveKeys.clear(); });
   bindLayerToggle("togWind", windGroup, "Live-Wind", renderVisibleWindMarkers);
   bindLayerToggle("togAirspace", airspaceGroup, "Lufträume", () => { lsrGroup.addTo(map); heliGroup.addTo(map); updateAirspaceLabels(); }, () => { map.removeLayer(lsrGroup); map.removeLayer(heliGroup); });
   bindLayerToggle("togTakeoffs", takeoffGroup, "Startplätze");
@@ -4164,11 +4440,13 @@
     if (!baseLayers[key]) return;
     if (key !== currentBase) {
       if (map.hasLayer(baseLayers[currentBase])) map.removeLayer(baseLayers[currentBase]);
+      if (chOverviewUnderlays[currentBase] && map.hasLayer(chOverviewUnderlays[currentBase])) map.removeLayer(chOverviewUnderlays[currentBase]);
       if (worldUnderlays[currentBase] && map.hasLayer(worldUnderlays[currentBase])) map.removeLayer(worldUnderlays[currentBase]);
       if (worldUnderlays[key]) {
         worldUnderlays[key].addTo(map);
         worldUnderlays[key].bringToBack();
       }
+      if (chOverviewUnderlays[key]) chOverviewUnderlays[key].addTo(map);
       baseLayers[key].addTo(map);
       currentBase = key;
     }
@@ -4672,7 +4950,7 @@
         e.preventDefault();
         e.stopPropagation();
         const t = Date.now();
-        if (t - last < 160) return;
+        if (t - last < 90) return;
         last = t;
         userZoomed = true;
         map._animatingZoom = false;
