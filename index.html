@@ -13,9 +13,8 @@
 <title>InFlight — Swiss Paragliding Map</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23090d14'/%3E%3Cpath d='M32 10L50 50L32 40L14 50Z' fill='%2338bdf8'/%3E%3C/svg%3E">
 <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 180 180'%3E%3Crect width='180' height='180' rx='40' fill='%23090d14'/%3E%3Cpath d='M90 28L142 138L90 112L38 138Z' fill='%2338bdf8' stroke='%23ffffff' stroke-width='6' stroke-linejoin='round'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
-<script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.min.js" crossorigin=""></script>
-<script src="https://unpkg.com/leaflet-rotate@0.2.8/dist/leaflet-rotate-src.js"></script>
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" crossorigin="">
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js" crossorigin=""></script>
 <style>
   :root {
     --bg-hud: rgba(9, 13, 20, 0.91);
@@ -1752,6 +1751,34 @@
   .lb-det-btn.igc { border-color: rgba(16, 185, 129, 0.45); color: #6ee7b7; }
   .lb-det-btn.del { border-color: rgba(239, 68, 68, 0.45); color: #fca5a5; }
   .lb-det-btn.del.confirm { background: rgba(239, 68, 68, 0.30); color: #ffffff; }
+
+  /* ===== v5.0.0 MAPLIBRE GL WEBGL 60FPS STYLING ===== */
+  .maplibregl-canvas { outline: none; }
+  .maplibregl-ctrl-attrib, .maplibregl-ctrl-logo { display: none !important; }
+  .maplibregl-popup { z-index: 950 !important; max-width: 280px !important; }
+  .maplibregl-popup-content {
+    background: rgba(11, 17, 27, 0.96) !important;
+    color: #f8fafc !important;
+    border: 1px solid rgba(148, 163, 184, 0.28) !important;
+    border-radius: 14px !important;
+    padding: 11px 13px !important;
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.58) !important;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif !important;
+    font-size: 12.5px !important;
+    line-height: 1.38 !important;
+  }
+  .maplibregl-popup-close-button {
+    color: #94a3b8 !important;
+    font-size: 18px !important;
+    padding: 2px 7px !important;
+    right: 2px !important;
+    top: 2px !important;
+  }
+  .maplibregl-popup-anchor-bottom .maplibregl-popup-tip { border-top-color: rgba(11, 17, 27, 0.96) !important; }
+  .maplibregl-popup-anchor-top .maplibregl-popup-tip { border-bottom-color: rgba(11, 17, 27, 0.96) !important; }
+  .maplibregl-popup-anchor-left .maplibregl-popup-tip { border-right-color: rgba(11, 17, 27, 0.96) !important; }
+  .maplibregl-popup-anchor-right .maplibregl-popup-tip { border-left-color: rgba(11, 17, 27, 0.96) !important; }
+  .glider-ml-wrap { width: 34px; height: 34px; pointer-events: none; will-change: transform; }
 </style>
 </head>
 <body>
@@ -1884,7 +1911,7 @@
 
   <!-- Card 3: FLARM / FANET & Buddies (5-Sekunden Live-Intervall, pausiert im Hintergrund) -->
   <div class="ios-card">
-    <div class="ios-card-title"><span>📡 FLARM / FANET &amp; Buddies</span><span class="card-pill">OGN Live · 5 s</span></div>
+    <div class="ios-card-title"><span>📡 Buddies (FLARM / FANET)</span><span class="card-pill">OGN Live · 5 s</span></div>
     <div class="seg-grid">
       <button id="btnOgnToggle" class="seg-btn" type="button">📡 FLARM / FANET: AUS</button>
       <button id="btnBuddyOnly" class="seg-btn" type="button">⭐ Nur Buddies: AUS</button>
@@ -1925,7 +1952,7 @@
     <button id="btnOpenAirspaces" class="util-mini-btn" type="button">🛡️ Lufträume</button>
     <button id="btnExportIgc" class="util-mini-btn" type="button">⬇️ .IGC</button>
     <button id="btnTrackClear" class="util-mini-btn" type="button">🗑️ Track</button>
-    <button id="btnDemoFlight" class="util-mini-btn" type="button">🪂 Demo</button>
+    
   </div>
   <div class="open-data-attr" style="margin-top:8px;font-size:9.5px;color:#64748b;text-align:center;line-height:1.35;">
     Daten: © swisstopo · BAZL · OpenStreetMap · Esri · kk7 · OGN — Kein Ersatz für offizielle Luftfahrtkarten.
@@ -1933,7 +1960,7 @@
 </div>
 
 
-<!-- SHEET: INTERNES OFFLINE-FLUGBUCH (v4.2.1) -->
+<!-- SHEET: INTERNES OFFLINE-FLUGBUCH (v5.0.0) -->
 <div id="logbookSheet" class="sheet">
   <div class="sheet-handle"></div>
   <div class="sheet-head">
@@ -2046,7 +2073,7 @@
   const METEO_GUST_GEOJSON = "https://data.geo.admin.ch/ch.meteoschweiz.messwerte-wind-boeenspitze-kmh-10min/ch.meteoschweiz.messwerte-wind-boeenspitze-kmh-10min_de.json";
   const METEO_CSV_URL = "https://data.geo.admin.ch/ch.meteoschweiz.messwerte-aktuell/VQHA80.csv";
   const METEO_META_URL = "https://data.geo.admin.ch/ch.meteoschweiz.messnetz-automatisch/ch.meteoschweiz.messnetz-automatisch_de.csv";
-  const WIND_CACHE_KEY = "flugkarte_wind_v2";
+  const WIND_CACHE_KEY = "flugkarte_wind_v500";
   const WIND_REFRESH_MS = 5 * 60 * 1000; // 5 minutes (v2.1)
   const AS_STATE_KEY = "flugkarte_airspaces_v23";
 
@@ -2076,435 +2103,667 @@
     { name: "Marbachegg", elev: 1480, lat: 46.8342, lon: 7.9052, dir: "NW / W / S" }
   ];
 
-  // ===== MAP INIT =====
-  
-  // v3.0.1: Eliminate rotated tile sub-pixel seams in iOS Safari by slightly over-scaling each tile image by 1.01x
-  (function fixRotatedTileSeams() {
-    const origCreate = L.TileLayer.prototype.createTile;
-    L.TileLayer.prototype.createTile = function(coords, done) {
-      const tile = origCreate.call(this, coords, done);
-      tile.style.outline = "none";
-      // Wrap or add subtle 1px border-bleed via clip-free box-sizing only on opaque base tiles (not kk7 transparent tiles)
-      if (this.options && (this.options.opacity == null || this.options.opacity >= 0.99)) {
-        tile.style.transformOrigin = "center center";
-        tile.style.scale = "1.012";
+
+  // ===== v5.0.0 MAPLIBRE GL JS (60 FPS NATIVE WEBGL GPU ENGINE) =====
+  const EMPTY_FC = { type: "FeatureCollection", features: [] };
+  let mapReady = false;
+  let activePopup = null;
+  let currentBase = "sat";
+  let bazlEnabled = true;
+  let kk7Enabled = false;
+  let landingsEnabled = true;
+  let windEnabled = true;
+  let airspaceEnabled = true;
+  let takeoffsEnabled = false;
+  let lastOwnAltM = null;
+  let lastOwnPos = null; // [lat, lon]
+
+  function closeActivePopup() {
+    if (activePopup) { try { activePopup.remove(); } catch {} activePopup = null; }
+  }
+  function openPopupAt(lonLat, html) {
+    closeActivePopup();
+    activePopup = new maplibregl.Popup({ closeButton: true, closeOnClick: true, maxWidth: "280px", offset: 10 })
+      .setLngLat(lonLat)
+      .setHTML(html)
+      .addTo(map);
+  }
+
+  function polyBoundsLonLat(polys) {
+    let minLon = 180, minLat = 90, maxLon = -180, maxLat = -90;
+    const visit = (arr) => {
+      if (!Array.isArray(arr) || !arr.length) return;
+      if (typeof arr[0] === "number" && typeof arr[1] === "number") {
+        // AIRSPACES stores [lat, lon]
+        const lat = arr[0], lon = arr[1];
+        if (lon < minLon) minLon = lon;
+        if (lon > maxLon) maxLon = lon;
+        if (lat < minLat) minLat = lat;
+        if (lat > maxLat) maxLat = lat;
+      } else {
+        for (const item of arr) visit(item);
       }
-      return tile;
     };
-  })();
+    visit(polys);
+    return minLon <= maxLon ? [[minLon, minLat], [maxLon, maxLat]] : null;
+  }
 
-  // v3.1.0: CRITICAL iOS SAFARI FREEZE FIX — leaflet-rotate@0.2.8 binds L.Renderer rotate -> _update
-  // unthrottled, forcing Canvas GPU reallocation & full 279-airspace redraw on EVERY bearing frame (~26fps)!
-  // Since <canvas> lives inside .leaflet-rotate-pane, CSS transform already rotates vectors at 60fps GPU-only.
-  // Debounce/throttle Canvas rotate redraws so continuous heading rotation causes ZERO Canvas redraw storm!
-  (function patchLeafletRotateRenderer() {
-    if (!L.Renderer || !L.Renderer.prototype.getEvents) return;
-    const origGetEvents = L.Renderer.prototype.getEvents;
-    L.Renderer.prototype.getEvents = function() {
-      const ev = origGetEvents.call(this);
-      if (ev && ev.rotate) {
-        const self = this;
-        let rotTimer = null;
-        let lastRotDraw = 0;
-        ev.rotate = function() {
-          if (!self._map || self._map._animatingZoom) return;
-          const now = performance.now();
-          if (now - lastRotDraw >= 650) {
-            lastRotDraw = now;
-            self._update();
-            return;
-          }
-          clearTimeout(rotTimer);
-          rotTimer = setTimeout(function() {
-            if (!self._map || self._map._animatingZoom) return;
-            lastRotDraw = performance.now();
-            self._update();
-          }, 220);
-        };
+  function fitPolyBounds(polys) {
+    const b = polyBoundsLonLat(polys);
+    if (b) map.fitBounds(b, { padding: 48, maxZoom: 15, duration: 320 });
+  }
+
+  function makeCircleRingLonLat(lat, lon, radiusM, steps) {
+    const n = steps || 48;
+    const ring = [];
+    const latRad = lat * Math.PI / 180;
+    const dLat = (radiusM / 111320);
+    const dLon = (radiusM / (111320 * Math.max(0.2, Math.cos(latRad))));
+    for (let i = 0; i <= n; i++) {
+      const ang = (i / n) * Math.PI * 2;
+      ring.push([lon + dLon * Math.cos(ang), lat + dLat * Math.sin(ang)]);
+    }
+    return ring;
+  }
+
+  const MAP_STYLE = {
+    version: 8,
+    glyphs: "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf",
+    sources: {
+      "world-sat": {
+        type: "raster",
+        tiles: ["https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"],
+        tileSize: 256,
+        maxzoom: 17
+      },
+      "ch-sat": {
+        type: "raster",
+        tiles: ["https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.swissimage/default/current/3857/{z}/{x}/{y}.jpeg"],
+        tileSize: 256,
+        bounds: [5.85, 45.75, 10.60, 47.88],
+        maxzoom: 18
+      },
+      "world-topo": {
+        type: "raster",
+        tiles: ["https://a.tile.opentopomap.org/{z}/{x}/{y}.png", "https://b.tile.opentopomap.org/{z}/{x}/{y}.png"],
+        tileSize: 256,
+        maxzoom: 16
+      },
+      "ch-topo": {
+        type: "raster",
+        tiles: ["https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.pixelkarte-farbe/default/current/3857/{z}/{x}/{y}.jpeg"],
+        tileSize: 256,
+        bounds: [5.85, 45.75, 10.60, 47.88],
+        maxzoom: 18
+      },
+      "kk7-thermal": {
+        type: "raster",
+        tiles: ["https://thermal.kk7.ch/tiles/skyways_all/{z}/{x}/{y}.png"],
+        tileSize: 256,
+        scheme: "tms",
+        maxzoom: 14
       }
-      return ev;
-    };
-  })();
+    },
+    layers: [
+      { id: "bg", type: "background", paint: { "background-color": "#0b111b" } },
+      { id: "world-sat-layer", type: "raster", source: "world-sat", layout: { visibility: "visible" }, paint: { "raster-fade-duration": 0 } },
+      { id: "ch-sat-layer", type: "raster", source: "ch-sat", layout: { visibility: "visible" }, paint: { "raster-fade-duration": 0 } },
+      { id: "world-topo-layer", type: "raster", source: "world-topo", layout: { visibility: "none" }, paint: { "raster-fade-duration": 0 } },
+      { id: "ch-topo-layer", type: "raster", source: "ch-topo", layout: { visibility: "none" }, paint: { "raster-fade-duration": 0 } },
+      { id: "kk7-layer", type: "raster", source: "kk7-thermal", layout: { visibility: "none" }, paint: { "raster-opacity": 0.72, "raster-fade-duration": 0 } }
+    ]
+  };
 
-  // v3.1.0: Single shared Canvas renderer for airspaces, BAZL Seile, heliports & live flight track (3x less iOS GPU RAM!)
-  const sharedCanvasRenderer = L.canvas({ padding: 0.45 });
-
-  const map = L.map("map", {
-    center: [46.6863, 7.8632],
-    zoom: 15,
-    zoomControl: false,
-    preferCanvas: true,
-    renderer: sharedCanvasRenderer,
-    fadeAnimation: false,
-    zoomAnimation: true,
-    zoomSnap: 0.25,
-    zoomDelta: 1,
-    wheelDebounceTime: 40,
-    wheelPxPerZoomLevel: 80,
-    rotate: true,
-    touchRotate: true,
-    shiftKeyRotate: true,
-    rotateControl: false,
-    bearing: 0
+  const map = new maplibregl.Map({
+    container: "map",
+    style: MAP_STYLE,
+    center: [7.8632, 46.6863],
+    zoom: 13.2,
+    minZoom: 5,
+    maxZoom: 18.5,
+    maxPitch: 0,
+    pitchWithRotate: false,
+    dragRotate: true,
+    touchZoomRotate: true,
+    attributionControl: false,
+    fadeDuration: 0,
+    maxTileCacheSize: 400
   });
   window.__map = map;
 
-  // v4.3.0: Butter-smooth NEVER-BLACK 3-tier basemap stack:
-  // Tier 1 (zIndex 1): World fallback (Esri / OpenTopoMap)
-  // Tier 2 (zIndex 2): Permanent low-zoom CH Overview Underlay (Swisstopo maxNativeZoom 10, keepBuffer 12 -> NEVER pruned!)
-  // Tier 3 (zIndex 3): Crisp hi-res Swisstopo detail layer (keepBuffer 10, detectRetina false, updateWhenZooming false)
-  const CH_BOUNDS = [[45.75, 5.85], [47.85, 10.60]];
-  const worldUnderlays = {
-    sat: L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", {
-      maxNativeZoom: 17,
-      maxZoom: 19,
-      zIndex: 1,
-      keepBuffer: 6,
-      updateWhenZooming: false,
-      updateWhenIdle: false,
-      detectRetina: false,
-      updateInterval: 250,
-      attribution: "© Esri World Imagery"
-    }),
-    topo: L.tileLayer("https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png", {
-      maxNativeZoom: 17,
-      maxZoom: 18,
-      zIndex: 1,
-      keepBuffer: 6,
-      updateWhenZooming: false,
-      updateWhenIdle: false,
-      detectRetina: false,
-      updateInterval: 250,
-      attribution: "© OpenTopoMap (CC-BY-SA)"
-    })
-  };
-  const chOverviewUnderlays = {
-    sat: L.tileLayer("https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.swissimage/default/current/3857/{z}/{x}/{y}.jpeg", {
-      minZoom: 6,
-      maxNativeZoom: 10,
-      maxZoom: 19,
-      bounds: CH_BOUNDS,
-      zIndex: 2,
-      keepBuffer: 12,
-      updateWhenZooming: false,
-      updateWhenIdle: false,
-      detectRetina: false,
-      attribution: "© swisstopo"
-    }),
-    topo: L.tileLayer("https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.pixelkarte-farbe/default/current/3857/{z}/{x}/{y}.jpeg", {
-      minZoom: 6,
-      maxNativeZoom: 10,
-      maxZoom: 19,
-      bounds: CH_BOUNDS,
-      zIndex: 2,
-      keepBuffer: 12,
-      updateWhenZooming: false,
-      updateWhenIdle: false,
-      detectRetina: false,
-      attribution: "© swisstopo"
-    })
-  };
-  const baseLayers = {
-    sat: L.tileLayer("https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.swissimage/default/current/3857/{z}/{x}/{y}.jpeg", {
-      maxZoom: 18,
-      bounds: CH_BOUNDS,
-      zIndex: 3,
-      keepBuffer: 10,
-      updateWhenZooming: false,
-      updateWhenIdle: false,
-      detectRetina: false,
-      updateInterval: 250,
-      attribution: "© swisstopo"
-    }),
-    topo: L.tileLayer("https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.pixelkarte-farbe/default/current/3857/{z}/{x}/{y}.jpeg", {
-      maxZoom: 18,
-      bounds: CH_BOUNDS,
-      zIndex: 3,
-      keepBuffer: 10,
-      updateWhenZooming: false,
-      updateWhenIdle: false,
-      detectRetina: false,
-      updateInterval: 250,
-      attribution: "© swisstopo"
-    })
-  };
-  let currentBase = "sat";
-  try { localStorage.removeItem("flugkarte_base"); localStorage.removeItem("flugkarte_basemap"); } catch {}
-  worldUnderlays.sat.addTo(map);
-  chOverviewUnderlays.sat.addTo(map);
-  baseLayers.sat.addTo(map);
-  window.__isWorldUnderlayActive = (k) => map.hasLayer(worldUnderlays[k || currentBase]);
-  window.__isChUnderlayActive = (k) => map.hasLayer(chOverviewUnderlays[k || currentBase]);
-
-  // Background warm-cache of Switzerland z8-z9 overview tiles so rapid zoom-out is instant even on first visit
-  setTimeout(() => {
-    try {
-      const urls = [];
-      for (let x = 132; x <= 135; x++) {
-        for (let y = 89; y <= 91; y++) {
-          urls.push("https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.swissimage/default/current/3857/8/" + x + "/" + y + ".jpeg");
-        }
-      }
-      for (let i = 0; i < urls.length; i++) {
-        const img = new Image();
-        img.decoding = "async";
-        img.src = urls[i];
-      }
-    } catch {}
-  }, 1200);
-
-  const kk7Layer = L.tileLayer("https://thermal.kk7.ch/tiles/thermals_all_all/{z}/{x}/{y}.png", {
-    tms: true,
-    opacity: 0.65,
-    maxNativeZoom: 12,
-    maxZoom: 19,
-    keepBuffer: 6,
-    updateWhenZooming: false,
-    updateWhenIdle: false,
-    detectRetina: false,
-    updateInterval: 350,
-    zIndex: 410,
-    attribution: "kk7.ch"
-  }).addTo(map);
-
-  // v4.3.0: Spatial-grid indexed, zoom-gated (>= 12) & debounced BAZL Seile (< 0.5ms lookup, 0ms during pinch!)
-  const cableLayer = L.layerGroup().addTo(map);
-  let bazlSeileIndex = null;
-  let bazlSeileGrid = null;
-  let bazlSeileSeen = null;
-  let bazlSeileSeenGen = 0;
-  let bazlSeilePromise = null;
-  let bazlRenderTimer = null;
-  const BAZL_CELL = 0.1;
-
-  function renderViewportSeile() {
-    if (!bazlSeileIndex || !bazlSeileGrid || !map.hasLayer(cableLayer)) return;
-    const z = map.getZoom();
-    if (z < 12) {
-      if (cableLayer.getLayers().length) cableLayer.clearLayers();
-      return;
+  // Generate crisp Canvas sprite icons for wind arrows (5 color levels) so 750+ stations render 100% on GPU at 60fps
+  function registerWindSprites() {
+    const palette = [
+      { name: "wind-arrow-0", fill: "#94a3b8", stroke: "#090d14" }, // calm < 6 km/h
+      { name: "wind-arrow-1", fill: "#22c55e", stroke: "#090d14" }, // light 6-14
+      { name: "wind-arrow-2", fill: "#facc15", stroke: "#090d14" }, // moderate 15-24
+      { name: "wind-arrow-3", fill: "#fb923c", stroke: "#090d14" }, // strong 25-34
+      { name: "wind-arrow-4", fill: "#ef4444", stroke: "#090d14" }  // storm >= 35
+    ];
+    const sz = 44;
+    for (const p of palette) {
+      if (map.hasImage(p.name)) continue;
+      const c = document.createElement("canvas");
+      c.width = sz; c.height = sz;
+      const ctx = c.getContext("2d");
+      // Sleek navigation wind-direction arrow pointing DOWN (wind blowing FROM north = 0 deg -> arrow points south)
+      ctx.save();
+      ctx.translate(sz / 2, sz / 2);
+      ctx.beginPath();
+      ctx.moveTo(0, 15);
+      ctx.lineTo(10, -11);
+      ctx.lineTo(0, -5);
+      ctx.lineTo(-10, -11);
+      ctx.closePath();
+      ctx.lineJoin = "round";
+      ctx.lineWidth = 4.5;
+      ctx.strokeStyle = p.stroke;
+      ctx.stroke();
+      ctx.fillStyle = p.fill;
+      ctx.fill();
+      ctx.restore();
+      const imgData = ctx.getImageData(0, 0, sz, sz);
+      map.addImage(p.name, { width: sz, height: sz, data: imgData.data }, { pixelRatio: 2 });
     }
-    const b = map.getBounds().pad(0.25);
-    const sLat = b.getSouth(), nLat = b.getNorth(), wLng = b.getWest(), eLng = b.getEast();
-    const maxLines = z >= 13 ? 2500 : 900;
-    const r0 = Math.floor(sLat / BAZL_CELL), r1 = Math.floor(nLat / BAZL_CELL);
-    const c0 = Math.floor(wLng / BAZL_CELL), c1 = Math.floor(eLng / BAZL_CELL);
-    bazlSeileSeenGen = (bazlSeileSeenGen + 1) & 0x7fffffff;
-    if (bazlSeileSeenGen === 0) { bazlSeileSeen.fill(0); bazlSeileSeenGen = 1; }
-    const gen = bazlSeileSeenGen;
-    const visible = [];
-    outer: for (let r = r0; r <= r1; r++) {
-      for (let c = c0; c <= c1; c++) {
-        const bucket = bazlSeileGrid.get(r * 10000 + c);
-        if (!bucket) continue;
-        for (let k = 0; k < bucket.length; k++) {
-          const idx = bucket[k];
-          if (bazlSeileSeen[idx] === gen) continue;
-          bazlSeileSeen[idx] = gen;
-          const it = bazlSeileIndex[idx];
-          if (it.maxLat < sLat || it.minLat > nLat || it.maxLng < wLng || it.minLng > eLng) continue;
-          visible.push(it.pts);
-          if (visible.length >= maxLines) break outer;
-        }
-      }
-    }
-    cableLayer.clearLayers();
-    if (!visible.length) return;
-    L.polyline(visible, {
-      renderer: sharedCanvasRenderer,
-      color: "#000000",
-      weight: 4.8,
-      opacity: 0.65,
-      smoothFactor: 1.5,
-      interactive: false
-    }).addTo(cableLayer);
-    L.polyline(visible, {
-      renderer: sharedCanvasRenderer,
-      color: "#ff1e8a",
-      weight: 2.6,
-      opacity: 0.96,
-      smoothFactor: 1.5,
-      interactive: false
-    }).addTo(cableLayer);
-  }
-  function scheduleViewportSeile() {
-    clearTimeout(bazlRenderTimer);
-    bazlRenderTimer = setTimeout(() => {
-      requestAnimationFrame(renderViewportSeile);
-    }, 120);
-  }
-  async function loadBazlVectorSeile() {
-    if (bazlSeileIndex) { renderViewportSeile(); return; }
-    if (bazlSeilePromise) { await bazlSeilePromise; renderViewportSeile(); return; }
-    bazlSeilePromise = (async () => {
-      try {
-        const res = await fetch("./bazl-seile.json?v=32", { cache: "default" });
-        if (!res.ok) throw new Error("HTTP " + res.status);
-        const data = await res.json();
-        const lines = data.seile || [];
-        const grid = new Map();
-        bazlSeileIndex = lines.map((pts, idx) => {
-          let minLat = 90, maxLat = -90, minLng = 180, maxLng = -180;
-          for (let j = 0; j < pts.length; j++) {
-            const la = pts[j][0], lo = pts[j][1];
-            if (la < minLat) minLat = la;
-            if (la > maxLat) maxLat = la;
-            if (lo < minLng) minLng = lo;
-            if (lo > maxLng) maxLng = lo;
-          }
-          const r0 = Math.floor(minLat / BAZL_CELL), r1 = Math.floor(maxLat / BAZL_CELL);
-          const c0 = Math.floor(minLng / BAZL_CELL), c1 = Math.floor(maxLng / BAZL_CELL);
-          for (let r = r0; r <= r1; r++) {
-            for (let c = c0; c <= c1; c++) {
-              const key = r * 10000 + c;
-              let b = grid.get(key);
-              if (!b) { b = []; grid.set(key, b); }
-              b.push(idx);
-            }
-          }
-          return { minLat, maxLat, minLng, maxLng, pts };
-        });
-        bazlSeileGrid = grid;
-        bazlSeileSeen = new Int32Array(bazlSeileIndex.length);
-        window.__bazlSeileCount = bazlSeileIndex.length;
-        renderViewportSeile();
-      } catch (e) {
-        console.warn("BAZL vector seile load failed:", e);
-      } finally {
-        bazlSeilePromise = null;
-      }
-    })();
-    await bazlSeilePromise;
-  }
-  map.on("zoomstart movestart", () => { clearTimeout(bazlRenderTimer); });
-  map.on("moveend zoomend", scheduleViewportSeile);
-  loadBazlVectorSeile();
-  cableLayer.on("add", loadBazlVectorSeile);
-  cableLayer.on("remove", () => { cableLayer.clearLayers(); });
-
-  // v4.3.0: Verified Swiss Paragliding Landing Sites (Landeplätze, OpenStreetMap ODbL) — spatial-grid culled, zoom >= 10
-  const landingGroup = L.layerGroup().addTo(map);
-  let landingSites = null;
-  let landingGrid = null;
-  let landingMarkerCache = new Map();
-  let landingActiveKeys = new Set();
-  let landingRenderTimer = null;
-  const LANDING_CELL = 0.15;
-  const landingDivIcon = L.divIcon({
-    className: "lp-marker",
-    html: '<div class="lp-pill" title="Landeplatz">L</div>',
-    iconSize: [0, 0]
-  });
-
-  function fmtLandingDist(lat, lon) {
-    try {
-      const ref = (typeof gliderMarker !== "undefined" && gliderMarker) ? gliderMarker.getLatLng() : map.getCenter();
-      const d = map.distance(ref, [lat, lon]);
-      return d < 1000 ? Math.round(d) + " m" : (d / 1000).toFixed(1) + " km";
-    } catch { return "—"; }
   }
 
-  function renderViewportLandings() {
-    if (!landingSites || !landingGrid || !map.hasLayer(landingGroup)) return;
-    const z = map.getZoom();
-    if (z < 10) {
-      if (landingActiveKeys.size) {
-        landingGroup.clearLayers();
-        landingActiveKeys.clear();
-      }
-      return;
+  let pendingSources = {};
+  function setGeoSource(id, data) {
+    pendingSources[id] = data;
+    if (!mapReady) return;
+    const src = map.getSource(id);
+    if (src) src.setData(data);
+  }
+  function setLayerVis(ids, visible) {
+    if (!mapReady) return;
+    const v = visible ? "visible" : "none";
+    for (const id of ids) {
+      if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", v);
     }
-    const b = map.getBounds().pad(0.15);
-    const sLat = b.getSouth(), nLat = b.getNorth(), wLng = b.getWest(), eLng = b.getEast();
-    const r0 = Math.floor(sLat / LANDING_CELL), r1 = Math.floor(nLat / LANDING_CELL);
-    const c0 = Math.floor(wLng / LANDING_CELL), c1 = Math.floor(eLng / LANDING_CELL);
-    const want = new Set();
-    for (let r = r0; r <= r1; r++) {
-      for (let c = c0; c <= c1; c++) {
-        const bucket = landingGrid.get(r * 10000 + c);
-        if (!bucket) continue;
-        for (let k = 0; k < bucket.length; k++) {
-          const idx = bucket[k];
-          const s = landingSites[idx];
-          if (s[0] < sLat || s[0] > nLat || s[1] < wLng || s[1] > eLng) continue;
-          want.add(idx);
-        }
+  }
+
+  function initGpuVectorLayers() {
+    registerWindSprites();
+
+    // 1. Airspaces (279 SHV polygons + inline GPU labels)
+    map.addSource("airspaces-poly", { type: "geojson", data: pendingSources["airspaces-poly"] || EMPTY_FC });
+    map.addSource("airspaces-lbl", { type: "geojson", data: pendingSources["airspaces-lbl"] || EMPTY_FC });
+    map.addLayer({
+      id: "airspaces-fill",
+      type: "fill",
+      source: "airspaces-poly",
+      paint: {
+        "fill-color": ["get", "fillColor"],
+        "fill-opacity": ["get", "fillOpacity"]
       }
-    }
-    // Remove out-of-view markers
-    for (const idx of landingActiveKeys) {
-      if (!want.has(idx)) {
-        const m = landingMarkerCache.get(idx);
-        if (m) landingGroup.removeLayer(m);
-        landingActiveKeys.delete(idx);
+    });
+    map.addLayer({
+      id: "airspaces-line",
+      type: "line",
+      source: "airspaces-poly",
+      paint: {
+        "line-color": ["get", "lineColor"],
+        "line-width": ["get", "lineWidth"],
+        "line-opacity": ["get", "lineOpacity"]
       }
-    }
-    // Add newly visible markers (reusing cached L.marker instances!)
-    for (const idx of want) {
-      if (landingActiveKeys.has(idx)) continue;
-      let m = landingMarkerCache.get(idx);
-      if (!m) {
-        const s = landingSites[idx];
-        const safeName = String(s[2] || "Landeplatz").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-        const altTxt = (typeof s[3] === "number" && isFinite(s[3])) ? Math.round(s[3]).toLocaleString("de-CH").replace(/\./g, "'") + " m ü.M." : "—";
-        m = L.marker([s[0], s[1]], { icon: landingDivIcon, zIndexOffset: 430 });
-        m.bindPopup(() => (
-          '<div class="pop-title">🟢 ' + safeName + '</div>' +
+    });
+
+    // 2. Active DABS LS-R / LS-D (bold red polygons & circles + inline labels)
+    map.addSource("lsr-active", { type: "geojson", data: pendingSources["lsr-active"] || EMPTY_FC });
+    map.addSource("lsr-labels", { type: "geojson", data: pendingSources["lsr-labels"] || EMPTY_FC });
+    map.addLayer({
+      id: "lsr-fill",
+      type: "fill",
+      source: "lsr-active",
+      paint: { "fill-color": "#ff1e1e", "fill-opacity": 0.24 }
+    });
+    map.addLayer({
+      id: "lsr-line",
+      type: "line",
+      source: "lsr-active",
+      paint: { "line-color": "#ff1e1e", "line-width": 2.8, "line-opacity": 0.96 }
+    });
+
+    // 3. BAZL Cables (all 10,881 cables on GPU — ZERO shifting on zoom/rotate!)
+    map.addSource("bazl-seile", { type: "geojson", data: pendingSources["bazl-seile"] || EMPTY_FC });
+    map.addLayer({
+      id: "bazl-seile-casing",
+      type: "line",
+      source: "bazl-seile",
+      minzoom: 11.5,
+      layout: { "line-cap": "round", "line-join": "round" },
+      paint: {
+        "line-color": "#000000",
+        "line-opacity": 0.58,
+        "line-width": ["interpolate", ["linear"], ["zoom"], 11.5, 2.6, 15, 4.8]
+      }
+    });
+    map.addLayer({
+      id: "bazl-seile-line",
+      type: "line",
+      source: "bazl-seile",
+      minzoom: 11.5,
+      layout: { "line-cap": "round", "line-join": "round" },
+      paint: {
+        "line-color": "#ff6b00",
+        "line-opacity": 0.96,
+        "line-width": ["interpolate", ["linear"], ["zoom"], 11.5, 1.3, 15, 2.6]
+      }
+    });
+
+    // 4. Airspace + DABS GPU labels (placed above lines, crisp dark halo)
+    map.addLayer({
+      id: "airspaces-labels",
+      type: "symbol",
+      source: "airspaces-lbl",
+      minzoom: 8.8,
+      layout: {
+        "text-field": ["get", "labelText"],
+        "text-font": ["Noto Sans Bold"],
+        "text-size": ["interpolate", ["linear"], ["zoom"], 9, 10, 13, 12],
+        "text-line-height": 1.15,
+        "text-allow-overlap": false,
+        "text-padding": 4,
+        "symbol-sort-key": ["get", "sortKey"]
+      },
+      paint: {
+        "text-color": ["get", "labelColor"],
+        "text-halo-color": "#090d14",
+        "text-halo-width": 1.8,
+        "text-halo-blur": 0.4
+      }
+    });
+    map.addLayer({
+      id: "lsr-labels-layer",
+      type: "symbol",
+      source: "lsr-labels",
+      minzoom: 7.5,
+      layout: {
+        "text-field": ["get", "labelText"],
+        "text-font": ["Noto Sans Bold"],
+        "text-size": 11.5,
+        "text-line-height": 1.15,
+        "text-allow-overlap": true
+      },
+      paint: {
+        "text-color": "#fecaca",
+        "text-halo-color": "#7f1d1d",
+        "text-halo-width": 2.0
+      }
+    });
+
+    // 5. Heliports / Rega Bases
+    map.addSource("heliports", { type: "geojson", data: pendingSources["heliports"] || EMPTY_FC });
+    map.addLayer({
+      id: "heliports-dot",
+      type: "circle",
+      source: "heliports",
+      minzoom: 9.5,
+      paint: {
+        "circle-radius": ["case", ["get", "isRega"], 6, 4],
+        "circle-color": "#dc2626",
+        "circle-stroke-color": "#ffffff",
+        "circle-stroke-width": 1.6
+      }
+    });
+    map.addLayer({
+      id: "heliports-label",
+      type: "symbol",
+      source: "heliports",
+      minzoom: 10.5,
+      filter: ["==", ["get", "isRega"], true],
+      layout: {
+        "text-field": ["get", "regaLabel"],
+        "text-font": ["Noto Sans Bold"],
+        "text-size": 10,
+        "text-offset": [0, -1.35],
+        "text-allow-overlap": false
+      },
+      paint: {
+        "text-color": "#fecaca",
+        "text-halo-color": "#7f1d1d",
+        "text-halo-width": 1.8
+      }
+    });
+
+    // 6. Startplätze (optional toggle)
+    map.addSource("takeoffs", { type: "geojson", data: pendingSources["takeoffs"] || EMPTY_FC });
+    map.addLayer({
+      id: "takeoffs-dot",
+      type: "circle",
+      source: "takeoffs",
+      layout: { visibility: "none" },
+      paint: { "circle-radius": 6, "circle-color": "#f59e0b", "circle-stroke-color": "#090d14", "circle-stroke-width": 1.8 }
+    });
+    map.addLayer({
+      id: "takeoffs-label",
+      type: "symbol",
+      source: "takeoffs",
+      layout: {
+        visibility: "none",
+        "text-field": ["get", "name"],
+        "text-font": ["Noto Sans Bold"],
+        "text-size": 10.5,
+        "text-offset": [0, 1.3]
+      },
+      paint: { "text-color": "#fde68a", "text-halo-color": "#090d14", "text-halo-width": 1.8 }
+    });
+
+    // 7. Verified Swiss Landeplätze (220 sites — crisp small green 'L' GPU icon)
+    map.addSource("landings", { type: "geojson", data: pendingSources["landings"] || EMPTY_FC });
+    map.addLayer({
+      id: "landings-circle",
+      type: "circle",
+      source: "landings",
+      minzoom: 9.5,
+      paint: {
+        "circle-radius": ["interpolate", ["linear"], ["zoom"], 9.5, 6.5, 13, 9.5],
+        "circle-color": "#10b981",
+        "circle-stroke-color": "#090d14",
+        "circle-stroke-width": 2.0
+      }
+    });
+    map.addLayer({
+      id: "landings-label",
+      type: "symbol",
+      source: "landings",
+      minzoom: 9.5,
+      layout: {
+        "text-field": "L",
+        "text-font": ["Noto Sans Bold"],
+        "text-size": ["interpolate", ["linear"], ["zoom"], 9.5, 9, 13, 11.5],
+        "text-allow-overlap": true,
+        "text-ignore-placement": true
+      },
+      paint: { "text-color": "#ffffff" }
+    });
+
+    // 8. Live Wind Stations (750+ Swiss & Alpine stations — 100% GPU rotated arrow + speed/gust badge!)
+    map.addSource("wind-stations", { type: "geojson", data: pendingSources["wind-stations"] || EMPTY_FC });
+    map.addLayer({
+      id: "wind-symbols",
+      type: "symbol",
+      source: "wind-stations",
+      minzoom: 8.5,
+      layout: {
+        "icon-image": ["get", "iconName"],
+        "icon-rotate": ["get", "iconRotate"],
+        "icon-rotation-alignment": "map",
+        "icon-size": ["interpolate", ["linear"], ["zoom"], 8.5, 0.72, 12, 0.92, 14, 1.05],
+        "icon-allow-overlap": false,
+        "icon-padding": 3,
+        "text-field": ["get", "badgeText"],
+        "text-font": ["Noto Sans Bold"],
+        "text-size": ["interpolate", ["linear"], ["zoom"], 8.5, 10, 12, 11.5],
+        "text-offset": [0, 1.35],
+        "text-anchor": "top",
+        "text-allow-overlap": false,
+        "text-optional": false,
+        "symbol-sort-key": ["get", "sortKey"]
+      },
+      paint: {
+        "text-color": "#f8fafc",
+        "text-halo-color": "#090d14",
+        "text-halo-width": 2.0,
+        "text-halo-blur": 0.3
+      }
+    });
+
+    // 9. Live Vario-Colored Flight Track & Logbook Flight Preview (GPU lines)
+    map.addSource("live-track", { type: "geojson", data: pendingSources["live-track"] || EMPTY_FC });
+    map.addLayer({
+      id: "live-track-casing",
+      type: "line",
+      source: "live-track",
+      layout: { "line-cap": "round", "line-join": "round" },
+      paint: { "line-color": "#000000", "line-width": 6.5, "line-opacity": 0.52 }
+    });
+    map.addLayer({
+      id: "live-track-line",
+      type: "line",
+      source: "live-track",
+      layout: { "line-cap": "round", "line-join": "round" },
+      paint: { "line-color": ["get", "color"], "line-width": 3.8, "line-opacity": 0.96 }
+    });
+
+    map.addSource("logbook-preview", { type: "geojson", data: pendingSources["logbook-preview"] || EMPTY_FC });
+    map.addLayer({
+      id: "logbook-preview-casing",
+      type: "line",
+      source: "logbook-preview",
+      filter: ["==", "$type", "LineString"],
+      layout: { "line-cap": "round", "line-join": "round" },
+      paint: { "line-color": "#000000", "line-width": 6.5, "line-opacity": 0.58 }
+    });
+    map.addLayer({
+      id: "logbook-preview-line",
+      type: "line",
+      source: "logbook-preview",
+      filter: ["==", "$type", "LineString"],
+      layout: { "line-cap": "round", "line-join": "round" },
+      paint: { "line-color": "#38bdf8", "line-width": 4.0, "line-opacity": 0.96 }
+    });
+    map.addLayer({
+      id: "logbook-preview-pts",
+      type: "circle",
+      source: "logbook-preview",
+      filter: ["==", "$type", "Point"],
+      paint: { "circle-radius": 6.5, "circle-color": ["get", "color"], "circle-stroke-color": "#ffffff", "circle-stroke-width": 2 }
+    });
+
+    // 10. FLARM / FANET Saved Buddies ONLY + Tap-to-Toggle Live Track + Relative Altitude (+140 m / -80 m)
+    map.addSource("ogn-trails", { type: "geojson", data: pendingSources["ogn-trails"] || EMPTY_FC });
+    map.addLayer({
+      id: "ogn-trails-casing",
+      type: "line",
+      source: "ogn-trails",
+      layout: { "line-cap": "round", "line-join": "round" },
+      paint: { "line-color": "#000000", "line-width": 5.5, "line-opacity": 0.55 }
+    });
+    map.addLayer({
+      id: "ogn-trails-line",
+      type: "line",
+      source: "ogn-trails",
+      layout: { "line-cap": "round", "line-join": "round" },
+      paint: { "line-color": "#f59e0b", "line-width": 3.0, "line-opacity": 0.95 }
+    });
+    map.addSource("ogn-buddies", { type: "geojson", data: pendingSources["ogn-buddies"] || EMPTY_FC });
+    map.addLayer({
+      id: "ogn-buddies-dot",
+      type: "circle",
+      source: "ogn-buddies",
+      paint: {
+        "circle-radius": 8,
+        "circle-color": ["get", "dotColor"],
+        "circle-stroke-color": "#ffffff",
+        "circle-stroke-width": 2.2
+      }
+    });
+    map.addLayer({
+      id: "ogn-buddies-label",
+      type: "symbol",
+      source: "ogn-buddies",
+      layout: {
+        "text-field": ["get", "labelText"],
+        "text-font": ["Noto Sans Bold"],
+        "text-size": 11.5,
+        "text-offset": [0, -1.55],
+        "text-anchor": "bottom",
+        "text-allow-overlap": true
+      },
+      paint: {
+        "text-color": ["get", "altColor"],
+        "text-halo-color": "#090d14",
+        "text-halo-width": 2.0
+      }
+    });
+
+    // 11. GPS Accuracy Ring
+    map.addSource("gps-acc", { type: "geojson", data: EMPTY_FC });
+    map.addLayer({
+      id: "gps-acc-fill",
+      type: "fill",
+      source: "gps-acc",
+      paint: { "fill-color": "#38bdf8", "fill-opacity": 0.14 }
+    });
+    map.addLayer({
+      id: "gps-acc-line",
+      type: "line",
+      source: "gps-acc",
+      paint: { "line-color": "#38bdf8", "line-width": 1.2, "line-opacity": 0.55 }
+    });
+
+    // === UNIFIED INTERACTIVE TAP HANDLERS (Priority: Buddy > Wind > Landing > Heliport > LSR > Airspace) ===
+    map.on("click", (e) => {
+      // 1. Buddy tap -> toggle that buddy's live track + show info popup!
+      const buddyHits = map.queryRenderedFeatures(e.point, { layers: ["ogn-buddies-dot", "ogn-buddies-label"] });
+      if (buddyHits.length) {
+        const p = buddyHits[0].properties;
+        const bid = p.id;
+        if (selectedBuddyTrackIds.has(bid)) selectedBuddyTrackIds.delete(bid);
+        else selectedBuddyTrackIds.add(bid);
+        renderOgnTargets(lastOgnTargets);
+        const trackOn = selectedBuddyTrackIds.has(bid);
+        const ptCount = (ognTrails.get(bid) || []).length;
+        const html =
+          '<div class="pop-title">🪂 Buddy ' + p.name + '</div>' +
           '<div class="pop-grid">' +
-            '<span class="pop-k">Typ</span><span class="pop-v">Gleitschirm-Landeplatz</span>' +
-            '<span class="pop-k">Höhe</span><span class="pop-v">' + altTxt + '</span>' +
-            '<span class="pop-k">Distanz</span><span class="pop-v">' + fmtLandingDist(s[0], s[1]) + '</span>' +
-            '<span class="pop-k">Quelle</span><span class="pop-v">OpenStreetMap (ODbL)</span>' +
-          '</div>'
-        ));
-        landingMarkerCache.set(idx, m);
+            '<span class="pop-k">FLARM/ID</span><span class="pop-v">' + bid + '</span>' +
+            '<span class="pop-k">Höhe</span><span class="pop-v">' + (p.altM ? p.altM + ' m' : '—') + (p.relTxt ? ' (' + p.relTxt + ')' : '') + '</span>' +
+            '<span class="pop-k">Speed / Vario</span><span class="pop-v">' + (p.spdKmh != null ? p.spdKmh + ' km/h' : '—') + (p.climbMs != null ? ' · ' + (p.climbMs >= 0 ? '+' : '') + Number(p.climbMs).toFixed(1) + ' m/s' : '') + '</span>' +
+            '<span class="pop-k">Live-Track</span><span class="pop-v">' + (trackOn ? '✅ Eingeblendet (' + ptCount + ' Pkt.)' : 'Ausgeblendet (nochmals tippen)') + '</span>' +
+          '</div>';
+        openPopupAt(buddyHits[0].geometry.coordinates, html);
+        return;
       }
-      landingGroup.addLayer(m);
-      landingActiveKeys.add(idx);
+
+      // 2. Wind station tap
+      const windHits = map.queryRenderedFeatures(e.point, { layers: ["wind-symbols"] });
+      if (windHits.length) {
+        const p = windHits[0].properties;
+        const gustStr = (p.gust != null && p.gust !== "" && Number(p.gust) > Number(p.wind)) ? (" · Böen <b>" + Math.round(Number(p.gust)) + " km/h</b>") : "";
+        const dirStr = (p.dir != null && p.dir !== "") ? (Math.round(Number(p.dir)) + "° (" + degToCardinal(Number(p.dir)) + ")") : "—";
+        const html =
+          '<div class="pop-title">💨 ' + p.name + '</div>' +
+          '<div class="pop-grid">' +
+            '<span class="pop-k">Wind</span><span class="pop-v"><b>' + Math.round(Number(p.wind)) + ' km/h</b>' + gustStr + '</span>' +
+            '<span class="pop-k">Richtung</span><span class="pop-v">' + dirStr + '</span>' +
+            '<span class="pop-k">Höhe</span><span class="pop-v">' + (p.elev ? p.elev + ' m ü.M.' : '—') + '</span>' +
+            '<span class="pop-k">Quelle</span><span class="pop-v">' + (p.source || 'Live') + (p.time ? ' · ' + p.time : '') + '</span>' +
+          '</div>';
+        openPopupAt(windHits[0].geometry.coordinates, html);
+        return;
+      }
+
+      // 3. Landing site tap
+      const lpHits = map.queryRenderedFeatures(e.point, { layers: ["landings-circle", "landings-label"] });
+      if (lpHits.length) {
+        const p = lpHits[0].properties;
+        const coords = lpHits[0].geometry.coordinates;
+        const distTxt = fmtLandingDist(coords[1], coords[0]);
+        const html =
+          '<div class="pop-title">🟢 Landeplatz ' + p.name + '</div>' +
+          '<div class="pop-grid">' +
+            '<span class="pop-k">Höhe</span><span class="pop-v">' + (p.elev ? p.elev + ' m ü.M.' : '—') + '</span>' +
+            '<span class="pop-k">Distanz</span><span class="pop-v">' + distTxt + '</span>' +
+            '<span class="pop-k">Quelle</span><span class="pop-v">OpenStreetMap CH</span>' +
+          '</div>';
+        openPopupAt(coords, html);
+        return;
+      }
+
+      // 4. Heliport / Rega tap
+      const heliHits = map.queryRenderedFeatures(e.point, { layers: ["heliports-dot"] });
+      if (heliHits.length) {
+        const p = heliHits[0].properties;
+        openPopupAt(heliHits[0].geometry.coordinates, p.popupHtml);
+        return;
+      }
+
+      // 5. Active DABS LS-R / LS-D tap
+      const lsrHits = map.queryRenderedFeatures(e.point, { layers: ["lsr-fill"] });
+      if (lsrHits.length) {
+        const p = lsrHits[0].properties;
+        openPopupAt([e.lngLat.lng, e.lngLat.lat], p.popupHtml);
+        return;
+      }
+
+      // 6. SHV Airspace polygon tap
+      const asHits = map.queryRenderedFeatures(e.point, { layers: ["airspaces-fill"] });
+      if (asHits.length) {
+        const p = asHits[0].properties;
+        openPopupAt([e.lngLat.lng, e.lngLat.lat], p.popupHtml);
+      }
+    });
+
+    mapReady = true;
+    // Flush any data loaded before style finished
+    for (const [k, v] of Object.entries(pendingSources)) {
+      const s = map.getSource(k);
+      if (s && v) s.setData(v);
     }
   }
-  function scheduleViewportLandings() {
-    clearTimeout(landingRenderTimer);
-    landingRenderTimer = setTimeout(() => {
-      requestAnimationFrame(renderViewportLandings);
-    }, 120);
-  }
-  async function loadLandingSites() {
-    if (landingSites) { renderViewportLandings(); return; }
+
+  map.on("load", initGpuVectorLayers);
+
+  // ===== BAZL CABLES (10,881 CABLES DIRECTLY ON WEBGL GPU — ZERO SHIFTING!) =====
+  let bazlSeileCount = 0;
+  async function loadBazlVectorSeile() {
     try {
-      const res = await fetch("./landeplaetze-ch.json?v=430", { cache: "default" });
+      const res = await fetch("./bazl-seile.json", { cache: "force-cache" });
       if (!res.ok) throw new Error("HTTP " + res.status);
       const data = await res.json();
-      if (!Array.isArray(data)) return;
-      const grid = new Map();
-      for (let i = 0; i < data.length; i++) {
-        const s = data[i];
-        const key = Math.floor(s[0] / LANDING_CELL) * 10000 + Math.floor(s[1] / LANDING_CELL);
-        let b = grid.get(key);
-        if (!b) { b = []; grid.set(key, b); }
-        b.push(i);
+      const raw = Array.isArray(data && data.seile) ? data.seile : [];
+      const features = new Array(raw.length);
+      for (let i = 0; i < raw.length; i++) {
+        const seg = raw[i];
+        features[i] = {
+          type: "Feature",
+          geometry: {
+            type: "LineString",
+            coordinates: [[seg[0][1], seg[0][0]], [seg[1][1], seg[1][0]]]
+          },
+          properties: {}
+        };
       }
-      landingSites = data;
-      landingGrid = grid;
-      window.__landingCount = data.length;
-      window.__renderLandings = renderViewportLandings;
-      renderViewportLandings();
-    } catch (e) {
-      console.warn("Landeplätze load failed:", e);
+      bazlSeileCount = features.length;
+      setGeoSource("bazl-seile", { type: "FeatureCollection", features });
+      window.__getBazlCount = () => bazlSeileCount;
+    } catch (err) {
+      console.warn("BAZL Seile load failed:", err);
     }
   }
-  map.on("zoomstart movestart", () => { clearTimeout(landingRenderTimer); });
-  map.on("moveend zoomend", scheduleViewportLandings);
+  loadBazlVectorSeile();
+
+  // ===== SWISS LANDEPLÄTZE (220 VERIFIED OSM CH SITES ON WEBGL GPU) =====
+  let landingSitesCount = 0;
+  function fmtLandingDist(lat, lon) {
+    const ref = lastOwnPos || (map ? [map.getCenter().lat, map.getCenter().lng] : [46.6863, 7.8632]);
+    const d = distMeters(ref, [lat, lon]);
+    return d >= 1000 ? (d / 1000).toFixed(1) + " km" : Math.round(d) + " m";
+  }
+  async function loadLandingSites() {
+    try {
+      const res = await fetch("./landeplaetze-ch.json", { cache: "force-cache" });
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      const arr = await res.json();
+      const features = [];
+      for (const item of arr) {
+        if (!Array.isArray(item) || item.length < 3) continue;
+        features.push({
+          type: "Feature",
+          geometry: { type: "Point", coordinates: [Number(item[1]), Number(item[0])] },
+          properties: { name: String(item[2] || "Landeplatz"), elev: item[3] ? Math.round(Number(item[3])) : 0 }
+        });
+      }
+      landingSitesCount = features.length;
+      setGeoSource("landings", { type: "FeatureCollection", features });
+      window.__getLandingCount = () => landingSitesCount;
+    } catch (err) {
+      console.warn("Landeplätze load failed:", err);
+    }
+  }
   loadLandingSites();
-
-  const airspaceGroup = L.layerGroup().addTo(map);
-  const ognGroup = L.layerGroup().addTo(map);
-  const windGroup = L.layerGroup().addTo(map);
-  const takeoffGroup = L.layerGroup();
-  const customAirspaceGroup = L.layerGroup().addTo(map);
-  const lsrGroup = L.layerGroup().addTo(map);
-  const heliGroup = L.layerGroup().addTo(map);
-
   // ===== TOAST =====
   let toastTimer = null;
   function showToast(msg, durationMs) {
@@ -2775,244 +3034,138 @@
     }
     return { mslLine, aglLine };
   }
+
+  let lastAsFingerprint = "";
+  let customOpenAirFeatures = [];
+
+  function airspaceStyleColors(a, active) {
+    if (a.kind === "lsr" || a.kind === "lsd") {
+      return { fillColor: "#ff1e1e", fillOpacity: 0.24, lineColor: "#ff1e1e", lineWidth: 2.6, lineOpacity: 0.96, labelColor: "#fecaca", sortKey: 1 };
+    }
+    if (!active) {
+      return { fillColor: "#64748b", fillOpacity: 0.05, lineColor: "#94a3b8", lineWidth: 1.2, lineOpacity: 0.48, labelColor: "#94a3b8", sortKey: 80 };
+    }
+    if (a.hx || a.dabs) {
+      return { fillColor: "#ff1e1e", fillOpacity: 0.22, lineColor: "#ff1e1e", lineWidth: 2.4, lineOpacity: 0.95, labelColor: "#fecaca", sortKey: 5 };
+    }
+    if (a.kind === "ctr" || a.kind === "heliport") {
+      return { fillColor: "#ef4444", fillOpacity: 0.17, lineColor: "#ef4444", lineWidth: 2.0, lineOpacity: 0.90, labelColor: "#fca5a5", sortKey: 15 };
+    }
+    if (a.kind === "tma") {
+      return { fillColor: "#3b82f6", fillOpacity: 0.11, lineColor: "#60a5fa", lineWidth: 1.6, lineOpacity: 0.85, labelColor: "#bfdbfe", sortKey: 25 };
+    }
+    if (a.kind === "fiz" || a.kind === "rmz") {
+      return { fillColor: "#a855f7", fillOpacity: 0.12, lineColor: "#c084fc", lineWidth: 1.6, lineOpacity: 0.85, labelColor: "#e9d5ff", sortKey: 30 };
+    }
+    if (a.kind === "airfield") {
+      return { fillColor: "#f59e0b", fillOpacity: 0.12, lineColor: "#fbbf24", lineWidth: 1.6, lineOpacity: 0.85, labelColor: "#fde68a", sortKey: 35 };
+    }
+    return { fillColor: "#06b6d4", fillOpacity: 0.09, lineColor: "#22d3ee", lineWidth: 1.4, lineOpacity: 0.8, labelColor: "#a5f3fc", sortKey: 45 };
+  }
+
+  function toGeoPolygonCoords(polys) {
+    // AIRSPACES polys is Array of rings: [ [[lat,lon], ...], ... ]
+    const rings = [];
+    for (const ring of polys) {
+      if (!Array.isArray(ring) || ring.length < 3) continue;
+      const out = ring.map((pt) => [pt[1], pt[0]]);
+      const first = out[0], last = out[out.length - 1];
+      if (first[0] !== last[0] || first[1] !== last[1]) out.push([first[0], first[1]]);
+      rings.push(out);
+    }
+    return rings;
+  }
+
   function renderAirspaces(force) {
     const fp = computeAirspaceFingerprint();
-    if (!force && fp === lastAirspaceFingerprint && airspaceGroup.getLayers().length > 0) {
-      updateActiveBadge();
-      return;
-    }
-    lastAirspaceFingerprint = fp;
-    airspaceGroup.clearLayers();
-    asLabelMarkers = [];
-    let activeCount = 0;
-    const RED = "#dc2626";
+    if (!force && fp === lastAsFingerprint) return;
+    lastAsFingerprint = fp;
 
-    // Draw order: TMAs/AWYs below, then airfields/LSRs, then FIZ/RMZ/heliports, CTRs on top
-    const order = { tma: 0, awy: 0, tmz: 0, airfield: 1, lsr: 2, lsd: 2, fiz: 3, rmz: 3, heliport: 4, ctr: 5 };
-    const sorted = AIRSPACES.slice().sort((x, y) => (order[x.kind] ?? 1) - (order[y.kind] ?? 1));
+    const polyFeatures = [];
+    const lblFeatures = [];
 
-    for (const a of sorted) {
-      const isLsr = a.kind === "lsr" || a.kind === "lsd";
-      let isActive = isLsr
-        ? (a.dabs ? isLsrActiveToday(a) : true)
-        : (a.toggleable ? !!asState.activeMap[a.id] : true);
-      let hxLabel = false;
-      let statusReason = "";
-      if (!isLsr && ["ctr", "tma", "fiz", "rmz"].includes(a.kind)) {
-        const det = airspaceDetail(a);
-        hxLabel = det.status === "hx";
-        isActive = det.status === "active";
-        statusReason = det.reason || "";
-      }
-      // DABS LSR/LSD only when active today — permanent non-DABS danger areas stay visible
-      if (isLsr && a.dabs && !isActive) continue;
-      if (isActive && a.toggleable) activeCount++;
-      const isTma = a.kind === "tma" || a.kind === "tmz" || a.kind === "awy";
-      const isHeli = a.kind === "heliport";
-      const isField = a.kind === "airfield";
-
-      // v4.2.1: Active DABS LS-R/LS-D zones drawn in bold red with inline DABS status, time window & MSL/AGL
-      const isActiveDabsLsr = isLsr && a.dabs && isActive;
-      const dabsEntry = isActiveDabsLsr ? lsrTodayEntry(a) : null;
-      const style = isActiveDabsLsr ? {
-        color: "#ff1e1e",
-        weight: 3.5,
-        opacity: 1,
-        fillColor: "#ff1e1e",
-        smoothFactor: 2.0,
-        fillOpacity: 0.24,
-        dashArray: null,
-        lineJoin: "round"
-      } : {
-        color: RED,
-        weight: isTma ? 2.0 : (isField ? 2.2 : (isHeli ? 2.6 : 2.8)),
-        opacity: isTma ? 0.85 : 1,
-        fillColor: RED,
-        smoothFactor: 2.0, fillOpacity: isTma ? (isActive ? 0.06 : 0.03) : (isHeli ? 0.14 : (isField ? 0.09 : (isActive ? 0.13 : 0.07))),
-        dashArray: isTma ? "7, 5" : null,
-        lineJoin: "round"
-      };
-
-      const poly = L.polygon(a.polys.length === 1 ? a.polys[0] : a.polys, style);
-
-      const pillClass = isHeli ? "rega" : (hxLabel ? "hx" : (isActive ? "active" : "inactive"));
-      const statusBadge = (isHeli || isField)
-        ? ""
-        : (isActiveDabsLsr
-            ? '<span class="as-st">● AKTIV (DABS)</span>'
-            : (hxLabel ? '<span class="as-st">◐ HX</span>' : (isActive ? '<span class="as-st">● AKTIV</span>' : '<span class="as-st">○ INAKTIV</span>')));
+    for (const a of AIRSPACES) {
+      if (a.kind === "lsr" || a.kind === "lsd") continue; // Rendered separately only when active in DABS!
+      if (!a.polys || !a.polys.length) continue;
+      const active = airspaceStatus(a);
+      const st = airspaceStyleColors(a, active);
       const lim = formatAirspaceLimitsAgl(a);
-      const dabsWinLine = (dabsEntry && dabsEntry.timeWindow) ? '<div class="as-sub">🕒 ' + String(dabsEntry.timeWindow) + '</div>' : '';
-      const labelHtml =
-        '<div class="as-pill ' + pillClass + (isTma ? ' tma' : '') + (isActiveDabsLsr ? ' dabs-lsr' : '') + '">' +
-          '<div class="as-head"><span>' + a.short + '</span>' + statusBadge + '</div>' +
-          dabsWinLine +
-          '<div class="as-sub">' + lim.mslLine + '</div>' +
-          (lim.aglLine ? '<div class="as-agl">' + lim.aglLine + '</div>' : '') +
-        '</div>';
-
-      if (a.labelAt) {
-        const prio = isActiveDabsLsr ? 0 : (a.kind === "ctr" ? 0 : (isHeli ? 1 : (isLsr ? 2 : (a.kind === "fiz" || a.kind === "rmz" ? 3 : (isField ? 4 : 5)))));
-        const mk = L.marker(a.labelAt, {
-          interactive: false,
-          icon: L.divIcon({ className: "wind-marker", html: '<div style="transform:translate(-50%,-50%)">' + labelHtml + '</div>', iconSize: [0, 0] }),
-          zIndexOffset: (isActiveDabsLsr ? 480 : (a.kind === "ctr" ? 420 : (isHeli ? 410 : (isLsr ? 380 : 200)))) + (isActive ? 50 : 0)
-        });
-        asLabelMarkers.push({ marker: mk, kind: isActiveDabsLsr ? "dabs_lsr" : (isLsr ? "lsr" : a.kind), at: a.labelAt, prio });
-      }
-
-      const statusHtml = hxLabel
-        ? '<span style="color:#fde68a;font-weight:900;">🟡 HX · ' + (statusReason || 'ATIS/DABS prüfen') + '</span>'
-        : isActive
-        ? '<span style="color:#fca5a5;font-weight:900;">🔴 AKTIV' + (statusReason ? ' · ' + statusReason : '') + '</span>'
-        : '<span style="color:#cbd5e1;font-weight:900;">⚪ INAKTIV' + (statusReason ? ' · ' + statusReason : '') + '</span>';
-
-      const toggleBtnHtml = "";
-      const hxNote = isLsr
-        ? (a.dabs ? 'Heute laut DABS aktiv' + (lsrTodayInfo(a) ? ': ' + lsrTodayInfo(a) : '') + '. Nicht einfliegen.' : 'Gefahren-/Sperrgebiet gemäss SHV/BAZL.')
-        : a.hx
-        ? 'HX-Zone: nur zeitweise aktiv. Status vor dem Flug im DABS / bei der Flugleitung prüfen.'
-        : (isHeli || isField ? 'Offizielle 1:1 SHV/BAZL-Schutzzone (VLK / Lokalvereinbarung).' : 'Grundsätzlich aktiv (Betriebszeiten gemäss AIP).');
-
-      poly.bindPopup(
+      const det = airspaceDetail(a);
+      const statusBadge = active ? "● AKTIV" : "○ INAKTIV";
+      const popupHtml =
         '<div class="pop-title">' + a.name + '</div>' +
         '<div class="pop-grid">' +
-          '<span class="pop-k">Status</span><span class="pop-v">' + statusHtml + '</span>' +
-          '<span class="pop-k">Typ</span><span class="pop-v">' + a.type + '</span>' +
-          '<span class="pop-k">Untergrenze</span><span class="pop-v">' + a.floor + '</span>' +
-          '<span class="pop-k">Obergrenze</span><span class="pop-v">' + a.ceiling + '</span>' +
-          (a.freq ? '<span class="pop-k">Funk</span><span class="pop-v">' + a.freq + '</span>' : '') +
-        '</div>' +
-        (a.info ? '<div style="margin-top:6px;font-size:11px;color:#e2e8f0;">' + a.info + '</div>' : '') +
-        (hxNote ? '<div style="margin-top:6px;font-size:11px;color:#cbd5e1;">' + hxNote + '</div>' : '') +
-        toggleBtnHtml
-      );
+          '<span class="pop-k">Status</span><span class="pop-v" style="color:' + (active ? '#f87171' : '#94a3b8') + ';font-weight:800">' + statusBadge + '</span>' +
+          '<span class="pop-k">Typ</span><span class="pop-v">' + (a.type || a.kind.toUpperCase()) + '</span>' +
+          '<span class="pop-k">Höhenband</span><span class="pop-v">' + lim.msl + (lim.agl ? '<br><small style="color:#94a3b8">' + lim.agl + '</small>' : '') + '</span>' +
+          (a.freq ? '<span class="pop-k">Frequenz</span><span class="pop-v">' + a.freq + '</span>' : '') +
+          (det ? '<span class="pop-k">Hinweis</span><span class="pop-v">' + det + '</span>' : '') +
+        '</div>';
 
-      poly.on("popupopen", (ev) => {
-        const btn = ev.popup.getElement().querySelector("[data-as-pop]");
-        if (btn) {
-          btn.onclick = () => {
-            manualMilOverride = true;
-            const cur = hxLabel ? false : isActive;
-            asState.activeMap[a.id] = !cur;
-            manualStatus[a.id] = !cur;
-            saveAirspaceState();
-            map.closePopup();
-            showToast(a.short + ": " + (asState.activeMap[a.id] ? "AKTIV" : "INAKTIV"));
-          };
+      const rings = toGeoPolygonCoords(a.polys);
+      if (!rings.length) continue;
+
+      polyFeatures.push({
+        type: "Feature",
+        geometry: { type: "Polygon", coordinates: rings },
+        properties: {
+          id: a.id,
+          fillColor: st.fillColor,
+          fillOpacity: st.fillOpacity,
+          lineColor: st.lineColor,
+          lineWidth: st.lineWidth,
+          lineOpacity: st.lineOpacity,
+          popupHtml
         }
       });
 
-      poly.addTo(airspaceGroup);
+      if (a.labelAt && a.labelAt.length === 2) {
+        const shortBand = a.band ? a.band.replace(/\s*\([^)]*\)/g, "") : (lim.msl || "");
+        const tag = a.hx ? (active ? "● AKTIV" : "○ INAKTIV") : "";
+        const labelText = a.short + "\n" + (tag ? tag + " · " : "") + shortBand;
+        lblFeatures.push({
+          type: "Feature",
+          geometry: { type: "Point", coordinates: [a.labelAt[1], a.labelAt[0]] },
+          properties: {
+            labelText,
+            labelColor: st.labelColor,
+            sortKey: st.sortKey
+          }
+        });
+      }
     }
 
-    updateAirspaceLabels();
+    for (const cf of customOpenAirFeatures) polyFeatures.push(cf);
+
+    setGeoSource("airspaces-poly", { type: "FeatureCollection", features: polyFeatures });
+    setGeoSource("airspaces-lbl", { type: "FeatureCollection", features: lblFeatures });
     updateActiveBadge();
   }
 
-  // v4.3.0: Debounced, pre-sorted collision-free airspace labels (0ms during zoom/pan gesture!)
-  let asLabelMarkers = [];
-  let asLabelTimer = null;
-  function updateAirspaceLabels() {
-    if (!asLabelMarkers._sorted) {
-      asLabelMarkers.sort((x, y) => x.prio - y.prio);
-      asLabelMarkers._sorted = true;
-    }
-    const z = map.getZoom();
-    const compact = z <= 8;
-    const size = map.getSize();
-    const placed = [];
-    for (let i = 0; i < asLabelMarkers.length; i++) {
-      const o = asLabelMarkers[i];
-      let show = false;
-      if (o.kind === "dabs_lsr" || o.kind === "ctr" || o.kind === "fiz" || o.kind === "rmz") show = z >= 7;
-      else if (o.kind === "lsr") show = z >= 9;
-      else if (o.kind === "heliport") show = z >= 10;
-      else if (o.kind === "airfield") show = z >= 10;
-      else if (o.kind === "tma" || o.kind === "tmz" || o.kind === "awy") show = z >= 10;
+  function updateAirspaceLabels() {}
+  function scheduleAirspaceLabels() {}
 
-      if (show) {
-        const pt = map.latLngToContainerPoint(o.at);
-        const w = compact ? 98 : (z >= 12 ? 142 : 164), h = compact ? 18 : (z >= 12 ? 34 : 38);
-        const r = { x1: pt.x - w / 2, y1: pt.y - h / 2, x2: pt.x + w / 2, y2: pt.y + h / 2 };
-        if (r.x2 < 0 || r.x1 > size.x || r.y2 < 0 || r.y1 > size.y) show = false;
-        else {
-          for (let j = 0; j < placed.length; j++) {
-            const q = placed[j];
-            if (!(r.x2 < q.x1 || r.x1 > q.x2 || r.y2 < q.y1 || r.y1 > q.y2)) { show = false; break; }
-          }
-          if (show) placed.push(r);
-        }
-      }
-      const has = airspaceGroup.hasLayer(o.marker);
-      if (show && !has) airspaceGroup.addLayer(o.marker);
-      if (!show && has) airspaceGroup.removeLayer(o.marker);
-      if (show) {
-        const el = o.marker.getElement && o.marker.getElement();
-        if (el) { const pill = el.querySelector(".as-pill"); if (pill) pill.classList.toggle("compact", compact); }
-      }
-    }
-    if (typeof heliLabelMarkers !== "undefined") {
-      for (let i = 0; i < heliLabelMarkers.length; i++) {
-        const m = heliLabelMarkers[i];
-        const has = heliGroup.hasLayer(m);
-        const show = m._heliCat === "glp" ? z >= 13 : z >= 11;
-        if (show && !has) heliGroup.addLayer(m);
-        if (!show && has) heliGroup.removeLayer(m);
-      }
-    }
-  }
-  function scheduleAirspaceLabels() {
-    clearTimeout(asLabelTimer);
-    asLabelTimer = setTimeout(() => {
-      requestAnimationFrame(updateAirspaceLabels);
-    }, 120);
-  }
-  map.on("zoomstart movestart", () => { clearTimeout(asLabelTimer); });
-  map.on("moveend zoomend", scheduleAirspaceLabels);
-
-  // ===== REGA BASES, HELIPORTS & GLP (clean center pins — exact 1:1 airspace polygons are in AIRSPACES) =====
-  let heliLabelMarkers = [];
   function renderHeliports() {
-    heliGroup.clearLayers();
-    heliLabelMarkers = [];
+    const features = [];
     for (const h of HELIPORTS) {
       const isRega = !!h.rega;
       const isGlp = h.cat === "glp";
       const elevTxt = h.elev ? Math.round(h.elev) + " m ü.M. (" + Math.round(h.elev * 3.28084).toLocaleString("de-CH").replace(/\./g, "'") + " ft)" : "—";
-      const pin = L.circleMarker([h.lat, h.lon], {
-        radius: isRega ? 6 : (isGlp ? 3.5 : 4.5),
-        color: "#ffffff",
-        weight: 1.8,
-        fillColor: "#dc2626",
-        smoothFactor: 2.0, fillOpacity: 1
-      });
-      pin.bindPopup(
+      const popupHtml =
         '<div class="pop-title">' + (isRega ? "🚁 " + h.rega : (isGlp ? "🚁 Gebirgslandeplatz " : "🚁 Heliport ") + h.name) + ' (' + h.icao + ')</div>' +
         '<div class="pop-grid">' +
-          '<span class="pop-k">Typ</span><span class="pop-v">' + (isRega ? "Rega-Basis" + (h.heli ? "" : " am Flugplatz") : (isGlp ? "Gebirgslandeplatz" : "Heliport")) + '</span>' +
+          '<span class="pop-k">Typ</span><span class="pop-v">' + (isRega ? "Rega-Basis" : (isGlp ? "Gebirgslandeplatz" : "Heliport")) + '</span>' +
           '<span class="pop-k">Ort</span><span class="pop-v">' + (h.loc || h.name) + '</span>' +
           '<span class="pop-k">Höhe</span><span class="pop-v">' + elevTxt + '</span>' +
-        '</div>' +
-        '<div style="margin-top:6px;font-size:11px;color:#cbd5e1;">Offizielle Schutzzonen-Grenzen (falls publiziert) sind 1:1 aus den SHV/BAZL-Daten rot eingezeichnet.</div>'
-      );
-      pin.addTo(heliGroup);
-      if (isRega) {
-        const title = "REGA " + h.rega.replace(/^Rega\s+\S+\s+/, "").replace(/^Ausbildungsbasis\s+/, "");
-        const hlm = L.marker([h.lat, h.lon], {
-          interactive: false,
-          icon: L.divIcon({
-            className: "wind-marker",
-            html: '<div style="transform:translate(-50%,calc(-50% - 16px));font-size:10px;font-weight:900;color:#fff;background:rgba(185,28,28,0.92);border:1px solid #fecaca;border-radius:6px;padding:1px 5px;white-space:nowrap;">🚁 ' + title.toUpperCase() + ' (' + h.icao + ')</div>',
-            iconSize: [0, 0]
-          }),
-          zIndexOffset: 360
-        });
-        hlm._heliCat = "rega";
-        heliLabelMarkers.push(hlm);
-      }
+        '</div>';
+      const title = isRega ? "🚁 REGA " + h.rega.replace(/^Rega\s+\S+\s+/, "").replace(/^Ausbildungsbasis\s+/, "").toUpperCase() : "";
+      features.push({
+        type: "Feature",
+        geometry: { type: "Point", coordinates: [h.lon, h.lat] },
+        properties: { isRega, regaLabel: title, popupHtml }
+      });
     }
-    updateAirspaceLabels();
+    setGeoSource("heliports", { type: "FeatureCollection", features });
   }
 
   let asSearchQuery = "";
@@ -3082,7 +3235,7 @@
       info.onclick = () => {
         autoFollow = false;
         syncRecenterButton();
-        map.fitBounds(L.polygon(a.polys.length === 1 ? a.polys[0] : a.polys).getBounds().pad(0.2));
+        fitPolyBounds(a.polys);
         closeAllSheets();
       };
 
@@ -3256,132 +3409,85 @@
     showToast(imported > 0 ? imported + " OpenAir-Zonen importiert (ohne LSR)" : "Keine gültigen OpenAir-Koordinaten erkannt");
   }
 
-  // ===== STARTPLÄTZE =====
-  function renderTakeoffs() {
-    takeoffGroup.clearLayers();
-    for (const t of TAKEOFFS) {
-      const icon = L.divIcon({
-        className: "wind-marker",
-        html: '<div class="takeoff-badge">⛰️ ' + t.name + '</div>',
-        iconSize: [0, 0]
-      });
-      L.marker([t.lat, t.lon], { icon })
-        .bindPopup(
-          '<div class="pop-title">⛰️ ' + t.name + '</div>' +
-          '<div class="pop-grid">' +
-            '<span class="pop-k">Höhe</span><span class="pop-v">' + fmtAlt(t.elev) + ' m ü.M.</span>' +
-            '<span class="pop-k">Startrichtung</span><span class="pop-v">' + t.dir + '</span>' +
-          '</div>'
-        )
-        .addTo(takeoffGroup);
-    }
-  }
-  renderTakeoffs();
 
-  // ===== MULTI-SOURCE LIVE WIND (winds.mobi 500+ incl. Holfuy/Höhematte/SLF + ALL 155+ MeteoSwiss) =====
+  // ===== STARTPLÄTZE (GPU) =====
+  function renderTakeoffs() {
+    const features = TAKEOFFS.map((t) => ({
+      type: "Feature",
+      geometry: { type: "Point", coordinates: [t.lon, t.lat] },
+      properties: { name: t.name, elev: t.elev, dir: t.dir }
+    }));
+    setGeoSource("takeoffs", { type: "FeatureCollection", features });
+  }
+
+  // ===== v5.0.0 MAXIMUM SWISS LIVE WIND (750+ STATIONS: winds.mobi West+East incl. Höhematte/Holfuy/SLF + MeteoSwiss) =====
+  const WINDS_MOBI_WEST = "https://winds.mobi/api/2.3/stations/?near-lat=46.65&near-lon=7.45&near-dist=160000&limit=500";
+  const WINDS_MOBI_EAST = "https://winds.mobi/api/2.3/stations/?near-lat=46.80&near-lon=9.20&near-dist=160000&limit=500";
   let allWindStations = [];
+  let lastWindFetchAt = 0;
   let windSourceCounts = { windsMobi: 0, meteoExtra: 0, total: 0 };
 
   function stationPriority(s) {
     let p = 0;
-    if (/h[öo]hematte/i.test(s.name)) p += 1000;
-    if (s.source === "meteoswiss.ch") p += 400;
-    if (s.source === "holfuy.com") p += 320;
-    if (s.source === "slf.ch") p += 260;
+    if (/h[öo]hematte/i.test(s.name)) p += 1200;
+    if (/interlaken|harder|niederhorn|first|grindelwald|fiesch|engelberg|niesen/i.test(s.name)) p += 450;
+    if (s.source === "holfuy.com") p += 380;
+    if (s.source === "meteoswiss.ch") p += 350;
+    if (s.source === "slf.ch") p += 280;
     if (s.peak || (s.elev && s.elev >= 1900)) p += 180;
     if (s.elev) p += Math.min(120, Math.round(s.elev / 30));
     return p;
   }
 
-  function renderVisibleWindMarkers() {
-    if (!map.hasLayer(windGroup)) return;
-    windGroup.clearLayers();
-    if (!allWindStations.length) return;
-
-    const bounds = map.getBounds().pad(0.18);
-    const zoom = map.getZoom();
-    // Smart screen-space de-cluttering so map stays razor-clean at low zoom & reveals ALL stations when zoomed in
-    const minDistPx = zoom >= 14 ? 0 : (zoom === 13 ? 26 : (zoom === 12 ? 38 : (zoom === 11 ? 50 : 62)));
-    const placedPts = [];
-
-    for (const s of allWindStations) {
-      if (placedPts.length >= 28) break;
-      if (!bounds.contains([s.lat, s.lon])) continue;
-
-      if (minDistPx > 0) {
-        const pt = map.latLngToContainerPoint([s.lat, s.lon]);
-        let collides = false;
-        for (let i = 0; i < placedPts.length; i++) {
-          const dx = pt.x - placedPts[i].x;
-          const dy = pt.y - placedPts[i].y;
-          if (dx * dx + dy * dy < minDistPx * minDistPx) {
-            collides = true;
-            break;
-          }
-        }
-        if (collides) continue;
-        placedPts.push(pt);
-      }
-
-      const avg = Math.round(s.wind);
-      const gust = s.gust != null && !isNaN(s.gust) ? Math.round(s.gust) : null;
-      const cls = (avg >= 30 || (gust != null && gust >= 40))
-        ? "w-high"
-        : ((avg >= 15 || (gust != null && gust >= 25)) ? "w-med" : "w-low");
-
-      const blowDeg = s.dir != null && !isNaN(s.dir) ? (s.dir + 180) % 360 : null;
-      const arrowHtml = blowDeg != null
-        ? '<span class="wind-arrow" style="transform:rotate(' + Math.round(blowDeg) + 'deg)">↑</span>'
-        : '<span class="wind-arrow">•</span>';
-
-      const spdHtml = (gust != null && gust > avg)
-        ? '<span>' + avg + '<span class="w-gust">/' + gust + '</span></span>'
-        : '<span>' + avg + '</span>';
-
-      const peakCls = (s.peak || (s.elev && s.elev >= 2000)) ? " is-peak" : "";
-
-      const icon = L.divIcon({
-        className: "wind-marker",
-        html: '<div class="wind-badge ' + cls + peakCls + '">' + arrowHtml + spdHtml + '</div>',
-        iconSize: [0, 0]
-      });
-
-      const gustStr = gust != null ? gust + " km/h" : "—";
-      const dirStr = s.dir != null && !isNaN(s.dir) ? Math.round(s.dir) + "° " + degToCardinal(s.dir) : "—";
-      const tempStr = s.temp != null && !isNaN(s.temp) ? s.temp.toFixed(1) + " °C" : "—";
-      const elevStr = s.elev ? fmtAlt(s.elev) + " m ü.M." : "—";
-
-      L.marker([s.lat, s.lon], { icon, zIndexOffset: s.peak ? 540 : 500 })
-        .bindPopup(
-          '<div class="pop-title">🌬️ ' + s.name + '</div>' +
-          '<div class="pop-grid">' +
-            '<span class="pop-k">Mittelwind</span><span class="pop-v">' + avg + ' km/h</span>' +
-            '<span class="pop-k">Böen</span><span class="pop-v">' + gustStr + '</span>' +
-            '<span class="pop-k">Wind aus</span><span class="pop-v">' + dirStr + '</span>' +
-            '<span class="pop-k">Höhe</span><span class="pop-v">' + elevStr + '</span>' +
-            '<span class="pop-k">Temperatur</span><span class="pop-v">' + tempStr + '</span>' +
-            '<span class="pop-k">Quelle</span><span class="pop-v">' + s.source + '</span>' +
-            '<span class="pop-k">Messzeit</span><span class="pop-v">' + s.timeStr + '</span>' +
-          '</div>'
-        )
-        .addTo(windGroup);
-    }
+  function windIconForSpeed(spd) {
+    if (spd >= 35) return "wind-arrow-4";
+    if (spd >= 25) return "wind-arrow-3";
+    if (spd >= 15) return "wind-arrow-2";
+    if (spd >= 6)  return "wind-arrow-1";
+    return "wind-arrow-0";
   }
 
-  let windRenderTimer = null;
-  map.on("zoomstart movestart", () => { clearTimeout(windRenderTimer); });
-  map.on("moveend zoomend", () => { clearTimeout(windRenderTimer); windRenderTimer = setTimeout(() => requestAnimationFrame(renderVisibleWindMarkers), 220); });
+  function renderVisibleWindMarkers() {
+    if (!allWindStations.length) {
+      setGeoSource("wind-stations", EMPTY_FC);
+      return;
+    }
+    const features = [];
+    for (const s of allWindStations) {
+      if (s.lat == null || s.lon == null || s.wind == null || !isFinite(s.wind)) continue;
+      const spd = Math.round(s.wind);
+      const gst = (s.gust != null && isFinite(s.gust) && Math.round(s.gust) > spd + 2) ? Math.round(s.gust) : null;
+      const badgeText = gst != null ? (spd + "/" + gst) : String(spd);
+      const dir = (s.dir != null && isFinite(s.dir)) ? Math.round(s.dir) : 0;
+      features.push({
+        type: "Feature",
+        geometry: { type: "Point", coordinates: [s.lon, s.lat] },
+        properties: {
+          id: s.id,
+          name: s.name,
+          wind: s.wind,
+          gust: s.gust != null ? s.gust : "",
+          dir: s.dir != null ? s.dir : "",
+          elev: s.elev || 0,
+          source: s.source || "",
+          time: s.time || "",
+          iconName: windIconForSpeed(spd),
+          iconRotate: dir,
+          badgeText,
+          sortKey: -stationPriority(s) // negative so highest priority wins MapLibre collision!
+        }
+      });
+    }
+    setGeoSource("wind-stations", { type: "FeatureCollection", features });
+  }
 
-  let lastWindFetchAt = 0;
   function updateWindInfoUI(fetchedAtMs) {
-    lastWindFetchAt = fetchedAtMs;
-    const wtEl = document.getElementById("windTime");
-    if (wtEl) wtEl.textContent = fmtTimeZurich(new Date(fetchedAtMs));
-    const el = document.getElementById("windStatsInfo");
-    if (el) el.innerHTML =
-      '<strong>Live-Wind aktiv (' + windSourceCounts.total + ' Stationen):</strong> ' +
-      windSourceCounts.windsMobi + ' via winds.mobi (Holfuy/Höhematte, SLF-Hochgebirge, Pioupiou, MeteoSwiss) + ' +
-      windSourceCounts.meteoExtra + ' weitere MeteoSwiss-Stationen. Beim Reinzoomen erscheinen alle Gipfel- &amp; Talstationen.';
+    const el = document.getElementById("windInfo");
+    if (el) {
+      const d = fetchedAtMs ? new Date(fetchedAtMs) : new Date();
+      el.textContent = allWindStations.length + " Stationen · " + fmtTimeZurich(d);
+    }
+    if (typeof window.__updateNearestWindHud === "function") window.__updateNearestWindHud();
   }
 
   async function fetchLiveWind(force) {
@@ -3389,7 +3495,7 @@
     if (!force) {
       try {
         const cached = JSON.parse(localStorage.getItem(WIND_CACHE_KEY) || "null");
-        if (cached && cached.fetchedAt && (Date.now() - cached.fetchedAt) < WIND_REFRESH_MS && Array.isArray(cached.stations) && cached.stations.length) {
+        if (cached && cached.fetchedAt && (Date.now() - cached.fetchedAt) < WIND_REFRESH_MS && Array.isArray(cached.stations) && cached.stations.length >= 200) {
           allWindStations = cached.stations;
           windSourceCounts = cached.counts || { windsMobi: cached.stations.length, meteoExtra: 0, total: cached.stations.length };
           updateWindInfoUI(cached.fetchedAt);
@@ -3406,21 +3512,59 @@
       const lat = (16.9023892 + 3.238272 * x - 0.270978 * y * y - 0.002528 * x * x - 0.0447 * y * y * x - 0.0140 * x * x * x) * 100 / 36;
       return [lat, lon];
     }
+
     if (btn) btn.classList.add("spinning");
     try {
-      const [msWindRes, msGustRes, msCsvRes, msMetaRes] = await Promise.allSettled([
+      const [wmWestRes, wmEastRes, msWindRes, msGustRes] = await Promise.allSettled([
+        fetch(WINDS_MOBI_WEST, { cache: "no-store" }),
+        fetch(WINDS_MOBI_EAST, { cache: "no-store" }),
         fetch(METEO_WIND_GEOJSON + "?t=" + Date.now(), { cache: "no-store" }),
-        fetch(METEO_GUST_GEOJSON + "?t=" + Date.now(), { cache: "no-store" }),
-        fetch(METEO_CSV_URL + "?t=" + Date.now(), { cache: "no-store" }),
-        fetch(METEO_META_URL, { cache: "force-cache" })
+        fetch(METEO_GUST_GEOJSON + "?t=" + Date.now(), { cache: "no-store" })
       ]);
 
       const merged = [];
-      const seenMeteoCodes = new Set();
+      const seenIds = new Set();
       let wmCount = 0;
       let msExtra = 0;
 
-      // 1. Official MeteoSchweiz 10-min Wind & Gust GeoJSON (155 stations, Swiss Open Data, CORS *)
+      // 1. winds.mobi West + East CH (750+ stations: Holfuy incl. Höhematte, SLF-IMIS, MeteoSwiss, Pioupiou, Windline...)
+      for (const r of [wmWestRes, wmEastRes]) {
+        if (r.status !== "fulfilled" || !r.value.ok) continue;
+        try {
+          const arr = await r.value.json();
+          if (!Array.isArray(arr)) continue;
+          for (const st of arr) {
+            if (!st || !st._id || seenIds.has(st._id)) continue;
+            const coords = st.loc && st.loc.coordinates;
+            const last = st.last;
+            if (!Array.isArray(coords) || coords.length < 2 || !last) continue;
+            const spd = last["w-avg"] != null ? Number(last["w-avg"]) : (last["w-max"] != null ? Number(last["w-max"]) : null);
+            if (spd == null || !isFinite(spd)) continue;
+            const gust = last["w-max"] != null && isFinite(Number(last["w-max"])) ? Number(last["w-max"]) : null;
+            const dir = last["w-dir"] != null && isFinite(Number(last["w-dir"])) ? Number(last["w-dir"]) : null;
+            const tsSec = last._id ? Number(last._id) : 0;
+            const tStr = tsSec > 1e9 ? fmtTimeZurich(new Date(tsSec * 1000)) + " LT" : "Live";
+            seenIds.add(st._id);
+            wmCount++;
+            merged.push({
+              id: st._id,
+              name: st.name || st.short || st._id,
+              elev: st.alt ? Math.round(Number(st.alt)) : 0,
+              lat: Number(coords[1]),
+              lon: Number(coords[0]),
+              wind: spd,
+              gust,
+              dir,
+              peak: !!st.peak,
+              source: st["pv-name"] || "winds.mobi",
+              time: tStr,
+              tsMs: tsSec > 1e9 ? tsSec * 1000 : Date.now()
+            });
+          }
+        } catch {}
+      }
+
+      // 2. Official MeteoSchweiz 10-min Open Data GeoJSON (fallback / fill any missing MeteoSwiss stations)
       if (msWindRes.status === "fulfilled" && msWindRes.value.ok) {
         try {
           const wGeo = await msWindRes.value.json();
@@ -3437,6 +3581,7 @@
           }
           for (const f of (wGeo && wGeo.features) || []) {
             const code = String(f.id || "").toUpperCase();
+            if (seenIds.has("meteoswiss-" + code)) continue;
             const p = f.properties || {};
             const coords = f.geometry && f.geometry.coordinates;
             if (!code || !Array.isArray(coords) || coords.length < 2) continue;
@@ -3448,7 +3593,7 @@
             const elevVal = p.altitude != null && isFinite(+p.altitude) ? Math.round(+p.altitude) : 0;
             const refDate = p.reference_ts ? new Date(p.reference_ts) : null;
             const tStr = (refDate && !isNaN(refDate.getTime())) ? fmtTimeZurich(refDate) + " LT" : "10-min";
-            seenMeteoCodes.add(code);
+            msExtra++;
             merged.push({
               id: "ms_" + code,
               name: p.station_name || code,
@@ -3458,307 +3603,163 @@
               wind: +val,
               gust: gustVal,
               dir: dirVal,
-              temp: null,
-              peak: elevVal >= 2000,
-              source: "MeteoSchweiz 10-min",
-              timeStr: tStr
+              peak: elevVal >= 1900,
+              source: "meteoswiss.ch",
+              time: tStr,
+              tsMs: refDate ? refDate.getTime() : Date.now()
             });
-            wmCount++;
           }
         } catch {}
       }
 
-      // 2. Fallback: Merge any remaining MeteoSwiss stations from VQHA80.csv + official station metadata
-      if (msCsvRes.status === "fulfilled" && msCsvRes.value.ok && msMetaRes.status === "fulfilled" && msMetaRes.value.ok) {
-        const [csvText, metaText] = await Promise.all([msCsvRes.value.text(), msMetaRes.value.text()]);
-        const metaMap = {};
-        const metaLines = metaText.trim().split(/\r?\n/);
-        for (let i = 1; i < metaLines.length; i++) {
-          const cols = metaLines[i].split(";").map((c) => c.replace(/^"|"$/g, "").trim());
-          const code = cols[1];
-          const lat = parseFloat(cols[10]);
-          const lon = parseFloat(cols[11]);
-          if (code && !isNaN(lat) && !isNaN(lon)) {
-            metaMap[code.toUpperCase()] = {
-              name: cols[0] || code,
-              elev: parseInt(cols[6], 10) || 0,
-              lat,
-              lon
-            };
+      // 3. Deduplicate within ~150 m (preferring freshest timestamp & gusts; Höhematte & Interlaken Flugplatz are ~1.8 km apart -> both kept!)
+      merged.sort((a, b) => {
+        const gDiff = (b.gust != null ? 1 : 0) - (a.gust != null ? 1 : 0);
+        if (gDiff !== 0) return gDiff;
+        return (b.tsMs || 0) - (a.tsMs || 0);
+      });
+      const deduped = [];
+      for (const s of merged) {
+        let dup = false;
+        for (let i = 0; i < deduped.length; i++) {
+          const o = deduped[i];
+          if (Math.abs(o.lat - s.lat) < 0.0014 && Math.abs(o.lon - s.lon) < 0.0018) {
+            if (distMeters([o.lat, o.lon], [s.lat, s.lon]) < 150) { dup = true; break; }
           }
         }
-        const csvLines = csvText.trim().split(/\r?\n/);
-        const parseNum = (v) => (v && v !== "-" ? parseFloat(v) : null);
-        for (let i = 1; i < csvLines.length; i++) {
-          const p = csvLines[i].split(";");
-          if (p.length < 11) continue;
-          const code = p[0].trim().toUpperCase();
-          if (seenMeteoCodes.has(code)) continue;
-          const meta = metaMap[code];
-          const wind = parseNum(p[9]);
-          if (!meta || wind == null || isNaN(wind)) continue;
-          merged.push({
-            id: "ms_" + code,
-            name: meta.name,
-            elev: meta.elev,
-            lat: meta.lat,
-            lon: meta.lon,
-            wind,
-            gust: parseNum(p[10]),
-            dir: parseNum(p[8]),
-            temp: parseNum(p[2]),
-            peak: meta.elev >= 2000,
-            source: "meteoswiss.ch",
-            timeStr: parseMeteoTimestamp(p[1].trim())
-          });
-          msExtra++;
-        }
+        if (!dup) deduped.push(s);
       }
 
-      if (!merged.length) throw new Error("Keine Winddaten geladen");
-
-      merged.sort((a, b) => stationPriority(b) - stationPriority(a));
-      allWindStations = merged;
-      windSourceCounts = { windsMobi: wmCount, meteoExtra: msExtra, total: merged.length };
-
-      const now = Date.now();
-      try {
-        localStorage.setItem(WIND_CACHE_KEY, JSON.stringify({
-          fetchedAt: now,
-          counts: windSourceCounts,
-          stations: merged
-        }));
-      } catch {}
-
-      updateWindInfoUI(now);
-      renderVisibleWindMarkers();
-      if (typeof window.__updateNearestWindHud === "function") window.__updateNearestWindHud();
-      if (force) showToast("Wind aktualisiert (" + merged.length + " Live-Stationen)");
-    } catch {
-      showToast("Wind-Update fehlgeschlagen (Offline?)");
-      try {
-        const cached = JSON.parse(localStorage.getItem(WIND_CACHE_KEY) || "null");
-        if (cached && cached.stations) {
-          allWindStations = cached.stations;
-          windSourceCounts = cached.counts || { windsMobi: cached.stations.length, meteoExtra: 0, total: cached.stations.length };
-          updateWindInfoUI(cached.fetchedAt);
-          renderVisibleWindMarkers();
-        }
-      } catch {}
+      if (deduped.length) {
+        allWindStations = deduped;
+        windSourceCounts = { windsMobi: wmCount, meteoExtra: msExtra, total: deduped.length };
+        const nowMs = Date.now();
+        lastWindFetchAt = nowMs;
+        try { localStorage.setItem(WIND_CACHE_KEY, JSON.stringify({ fetchedAt: nowMs, counts: windSourceCounts, stations: deduped })); } catch {}
+        updateWindInfoUI(nowMs);
+        renderVisibleWindMarkers();
+      }
+    } catch (err) {
+      console.warn("fetchLiveWind error:", err);
     } finally {
       if (btn) btn.classList.remove("spinning");
     }
   }
 
-  // ===== SMART AUTO-FOLLOW, LIVE GPS & iOS PWA FIX =====
+  // ===== SMART AUTO-FOLLOW, LIVE GPS & VARIO TRACK (60 FPS GPU) =====
   let gpsWatchId = null;
-  let lastGpsFixAt = 0;
-  let autoFollow = false;
-  let userZoomed = false;
   let gliderMarker = null;
-  let accuracyCircle = null;
-  let demoTrail = null;
-  let lastHeading = 0;
+  let gliderEl = null;
+  let autoFollow = true;
+  let lastHeading = null;
+  let lastSpeedKmh = 0;
+  let compassActive = false;
   let isUserDragging = false;
   let isUserZooming = false;
   let userGestureAt = 0;
+  let prevPos = null;
+  let lastGpsFixAt = 0;
+  let userHasInteracted = false;
 
-  const recenterBtn = document.getElementById("btnRecenter");
-
-  const INFLIGHT_ZOOM = 15;
+  const btnRecenter = document.getElementById("btnRecenter");
   function syncRecenterButton() {
-    const zoomedAway = Math.round(map.getZoom()) !== INFLIGHT_ZOOM;
-    const pannedAway = !!gliderMarker && !autoFollow;
-    recenterBtn.classList.toggle("show", pannedAway || zoomedAway);
+    if (!btnRecenter) return;
+    btnRecenter.classList.toggle("visible", !!(gpsWatchId != null && !autoFollow && gliderMarker));
   }
-  map.on("zoomend", syncRecenterButton);
 
-  function makeGliderIcon(headingDeg) {
-    return L.divIcon({
-      className: "glider-icon",
-      iconSize: [44, 44],
-      iconAnchor: [22, 22],
-      html:
-        '<div class="glider-wrap" style="transform:rotate(' + Math.round(headingDeg || 0) + 'deg)">' +
-          '<svg width="40" height="40" viewBox="0 0 40 40">' +
-            '<circle cx="20" cy="20" r="18" fill="rgba(56,189,248,0.18)" stroke="rgba(56,189,248,0.7)" stroke-width="1.8"/>' +
-            '<path d="M20 5 L31 31 L20 25 L9 31 Z" fill="#ff2a2a" stroke="#ffffff" stroke-width="2.5" stroke-linejoin="round"/>' +
-          '</svg>' +
-        '</div>'
-    });
+  function makeGliderSvg(headingDeg) {
+    const rot = (typeof headingDeg === "number" && isFinite(headingDeg)) ? headingDeg : 0;
+    return '<div class="glider-ml-wrap" style="transform:rotate(' + rot + 'deg)">' +
+      '<svg viewBox="0 0 36 36" width="34" height="34" style="filter:drop-shadow(0 2px 5px rgba(0,0,0,0.75))">' +
+        '<path d="M18 3 L30 29 L18 23 L6 29 Z" fill="#38bdf8" stroke="#ffffff" stroke-width="2.2" stroke-linejoin="round"/>' +
+      '</svg></div>';
   }
 
   function updateHud(altM, headingDeg, speedKmh, mode, pillText) {
-    document.getElementById("altVal").textContent = fmtAlt(altM);
+    const altTxt = (altM != null && isFinite(altM)) ? Math.round(altM).toString() : "—";
+    const spdTxt = (speedKmh != null && isFinite(speedKmh)) ? Math.round(speedKmh).toString() : "—";
+    const hdgOk = (headingDeg != null && isFinite(headingDeg));
+    const hdgInt = hdgOk ? Math.round(((headingDeg % 360) + 360) % 360) : null;
+    const card = hdgOk ? degToCardinal(hdgInt) : "—";
 
-    if (headingDeg != null && !isNaN(headingDeg)) {
-      const h = ((Math.round(headingDeg) % 360) + 360) % 360;
-      lastHeading = h;
-      document.getElementById("hdgDeg").textContent = String(h).padStart(3, "0") + "°";
-      document.getElementById("hdgCard").textContent = degToCardinal(h);
-      document.getElementById("hdgArrow").style.transform = "rotate(" + h + "deg)";
+    const e1 = document.getElementById("altVal2"); if (e1) e1.textContent = altTxt;
+    const e2 = document.getElementById("spdVal2"); if (e2) e2.textContent = spdTxt;
+    const e3 = document.getElementById("hdgDeg2"); if (e3) e3.textContent = hdgOk ? (String(hdgInt).padStart(3, "0") + "°") : "---°";
+    const e4 = document.getElementById("hdgCard2"); if (e4) e4.textContent = card;
+    const arr = document.getElementById("hdgArrow2");
+    if (arr && hdgOk) arr.style.transform = "rotate(" + hdgInt + "deg)";
+    const pill = document.getElementById("gpsPill2");
+    if (pill && pillText) {
+      pill.textContent = pillText;
+      pill.classList.toggle("live", mode === "live");
     }
-
-    document.getElementById("spdVal").textContent =
-      speedKmh != null && !isNaN(speedKmh) ? Math.round(speedKmh) + " km/h" : "— km/h";
-
-    const pill = document.getElementById("gpsPill");
-    pill.textContent = pillText;
-    pill.className = "gps-pill " + (mode || "");
   }
 
-  // ===== v3.3.1 LIVE FLUGWEG-TRACKING MIT VARIO-FARBEN (Single Shared Canvas, 60fps) =====
-  const TRACK_STORAGE_KEY = "flugkarte_track_" + new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Zurich" });
-  let liveTrackVisible = true;
-  let liveTrackPts = []; // [lat, lon, altM|null, tsMs|null]
-  let recentVarios = [];
-  let liveTrackColorPolys = []; // [{ color, poly }]
+  // Live vario-colored flight track on GPU
+  const LIVE_TRACK_KEY = "flugkarte_live_track_v331";
+  let liveTrackPts = []; // [lat, lon, altM, tsMs]
+  let liveTrackFeatures = [];
+  let liveTrackSaveTimer = null;
 
   function varioToColor(v) {
-    if (v == null || !isFinite(v)) return "#00f5ff";
-    if (v >= 3.5) return "#dc2626";  // Starkes Steigen
-    if (v >= 2.0) return "#ef4444";  // Steigen
-    if (v >= 1.0) return "#f97316";  // Moderates Steigen
-    if (v >= 0.3) return "#fbbf24";  // Schwaches Steigen
-    if (v > -0.3) return "#00f5ff";  // Neutral
-    if (v > -1.0) return "#38bdf8";  // Leichtes Sinken
-    if (v > -2.5) return "#2563eb";  // Moderates Sinken
-    return "#1e3a8a";                // Starkes Sinken
+    if (v >= 2.5) return "#ef4444";
+    if (v >= 1.2) return "#f97316";
+    if (v >= 0.3) return "#facc15";
+    if (v >= -0.8) return "#22c55e";
+    if (v >= -2.2) return "#38bdf8";
+    return "#6366f1";
   }
 
-  function computeSegmentVario(prevPt, currPt, hist) {
-    if (!prevPt || !currPt) return null;
-    const alt0 = prevPt[2], ts0 = prevPt[3];
-    const alt1 = currPt[2], ts1 = currPt[3];
-    if (alt0 == null || alt1 == null || ts0 == null || ts1 == null) return null;
-    const dt = (ts1 - ts0) / 1000;
-    if (!isFinite(dt) || dt < 0.4 || dt > 120) return null;
-    const raw = (alt1 - alt0) / dt;
-    if (!isFinite(raw) || Math.abs(raw) > 15) return null;
-    hist.push(raw);
-    if (hist.length > 3) hist.shift();
-    let sum = 0;
-    for (let i = 0; i < hist.length; i++) sum += hist[i];
-    return sum / hist.length;
-  }
-
-  try {
-    const savedTrack = JSON.parse(localStorage.getItem(TRACK_STORAGE_KEY) || "[]");
-    if (Array.isArray(savedTrack)) {
-      liveTrackPts = savedTrack
-        .filter((pt) => Array.isArray(pt) && pt.length >= 2 && isFinite(pt[0]) && isFinite(pt[1]))
-        .map((pt) => [pt[0], pt[1], pt.length >= 3 && isFinite(pt[2]) ? pt[2] : null, pt.length >= 4 && isFinite(pt[3]) ? pt[3] : null]);
-    }
-  } catch {}
-
-  const liveTrackGroup = L.layerGroup().addTo(map);
-  const liveTrackCasing = L.polyline([], {
-    renderer: sharedCanvasRenderer,
-    color: "#000000",
-    weight: 5.5,
-    opacity: 0.55,
-    dashArray: "4 4",
-    lineCap: "round",
-    smoothFactor: 1.5,
-    interactive: false
-  }).addTo(liveTrackGroup);
-
-  function appendColoredTrackSegment(prevLatLng, currLatLng, color) {
-    const last = liveTrackColorPolys[liveTrackColorPolys.length - 1];
-    if (last && last.color === color) {
-      last.poly.addLatLng(currLatLng);
-    } else {
-      const poly = L.polyline([prevLatLng, currLatLng], {
-        renderer: sharedCanvasRenderer,
-        color,
-        weight: 3.5,
-        opacity: 0.96,
-        dashArray: "4 4",
-        lineCap: "round",
-        smoothFactor: 1.5,
-        interactive: false
-      }).addTo(liveTrackGroup);
-      liveTrackColorPolys.push({ color, poly });
-    }
+  function computeSegmentVario(prevPt, currPt) {
+    if (!prevPt || !currPt) return 0;
+    const dt = (currPt[3] - prevPt[3]) / 1000;
+    if (dt < 0.5 || prevPt[2] == null || currPt[2] == null) return 0;
+    return Math.max(-10, Math.min(10, (currPt[2] - prevPt[2]) / dt));
   }
 
   function rebuildLiveTrackLayers() {
-    for (const item of liveTrackColorPolys) liveTrackGroup.removeLayer(item.poly);
-    liveTrackColorPolys = [];
-    recentVarios = [];
-    const latlngs = liveTrackPts.map((p) => [p[0], p[1]]);
-    liveTrackCasing.setLatLngs(latlngs);
+    liveTrackFeatures = [];
     for (let i = 1; i < liveTrackPts.length; i++) {
-      const v = computeSegmentVario(liveTrackPts[i - 1], liveTrackPts[i], recentVarios);
-      const col = varioToColor(v);
-      appendColoredTrackSegment([liveTrackPts[i - 1][0], liveTrackPts[i - 1][1]], [liveTrackPts[i][0], liveTrackPts[i][1]], col);
+      const a = liveTrackPts[i - 1], b = liveTrackPts[i];
+      const v = computeSegmentVario(a, b);
+      liveTrackFeatures.push({
+        type: "Feature",
+        geometry: { type: "LineString", coordinates: [[a[1], a[0]], [b[1], b[0]]] },
+        properties: { color: varioToColor(v) }
+      });
     }
+    setGeoSource("live-track", { type: "FeatureCollection", features: liveTrackFeatures });
   }
-  rebuildLiveTrackLayers();
 
-  let trackSaveTimer = null;
   function flushLiveTrackStorage() {
-    clearTimeout(trackSaveTimer);
-    trackSaveTimer = null;
-    try { localStorage.setItem(TRACK_STORAGE_KEY, JSON.stringify(liveTrackPts)); } catch {}
+    try { localStorage.setItem(LIVE_TRACK_KEY, JSON.stringify(liveTrackPts.slice(-1800))); } catch {}
   }
   function scheduleLiveTrackSave() {
-    if (trackSaveTimer) return;
-    trackSaveTimer = setTimeout(flushLiveTrackStorage, 1200);
+    if (liveTrackSaveTimer) return;
+    liveTrackSaveTimer = setTimeout(() => { liveTrackSaveTimer = null; flushLiveTrackStorage(); }, 4000);
   }
-  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") flushLiveTrackStorage(); });
-  window.addEventListener("pagehide", flushLiveTrackStorage);
 
   function recordLiveTrackPoint(lat, lon, altM, tsMs) {
     if (!isFinite(lat) || !isFinite(lon)) return;
-    const prev = liveTrackPts[liveTrackPts.length - 1];
-    if (prev) {
-      const d = map.distance([prev[0], prev[1]], [lat, lon]);
-      if (d < 20 || d > 50000) return;
-    }
-    const cleanAlt = altM != null && isFinite(altM) ? Math.round(altM * 10) / 10 : null;
-    const cleanTs = tsMs != null && isFinite(tsMs) ? Math.round(tsMs) : Date.now();
-    const pt = [Math.round(lat * 1e5) / 1e5, Math.round(lon * 1e5) / 1e5, cleanAlt, cleanTs];
+    const now = tsMs || Date.now();
+    const prev = liveTrackPts.length ? liveTrackPts[liveTrackPts.length - 1] : null;
+    if (prev && distMeters([prev[0], prev[1]], [lat, lon]) < 8 && (now - prev[3]) < 3000) return;
+    const pt = [lat, lon, (altM != null && isFinite(altM)) ? altM : null, now];
     liveTrackPts.push(pt);
-    if (liveTrackPts.length > 8000) {
-      liveTrackPts.shift();
-      rebuildLiveTrackLayers();
-    } else {
-      liveTrackCasing.addLatLng([pt[0], pt[1]]);
-      if (prev) {
-        const v = computeSegmentVario(prev, pt, recentVarios);
-        appendColoredTrackSegment([prev[0], prev[1]], [pt[0], pt[1]], varioToColor(v));
-      }
+    if (liveTrackPts.length > 2400) liveTrackPts.shift();
+    if (prev) {
+      const v = computeSegmentVario(prev, pt);
+      liveTrackFeatures.push({
+        type: "Feature",
+        geometry: { type: "LineString", coordinates: [[prev[1], prev[0]], [lon, lat]] },
+        properties: { color: varioToColor(v) }
+      });
+      if (liveTrackFeatures.length > 2400) liveTrackFeatures.shift();
+      setGeoSource("live-track", { type: "FeatureCollection", features: liveTrackFeatures });
     }
     scheduleLiveTrackSave();
+    updateFlightStatsUI();
   }
-  window.__recordTrackTestPoint = (lat, lon, altM, tsMs) => recordLiveTrackPoint(lat, lon, altM, tsMs);
-  window.__flushTrackStorage = flushLiveTrackStorage;
-  window.__getTrackStats = () => ({
-    points: liveTrackPts.length,
-    segments: liveTrackColorPolys.length,
-    colors: [...new Set(liveTrackColorPolys.map((x) => x.color))]
-  });
-
-  const btnTrackToggle = document.getElementById("btnTrackToggle");
-  if (btnTrackToggle) btnTrackToggle.onclick = () => {
-    liveTrackVisible = !liveTrackVisible;
-    btnTrackToggle.classList.toggle("active", liveTrackVisible);
-    btnTrackToggle.textContent = liveTrackVisible ? "〰️ Flugweg: EIN" : "〰️ Flugweg: AUS";
-    if (liveTrackVisible) liveTrackGroup.addTo(map);
-    else map.removeLayer(liveTrackGroup);
-  };
-  const btnTrackClear = document.getElementById("btnTrackClear");
-  if (btnTrackClear) btnTrackClear.onclick = () => {
-    liveTrackPts = [];
-    recentVarios = [];
-    liveTrackCasing.setLatLngs([]);
-    for (const item of liveTrackColorPolys) liveTrackGroup.removeLayer(item.poly);
-    liveTrackColorPolys = [];
-    try { localStorage.removeItem(TRACK_STORAGE_KEY); } catch {}
-    showToast("🗑️ Flugweg gelöscht");
-  };
-
   // ===== v4.0.0 LIVE FLIGHT STATS, .IGC EXPORT & SAFETY-LOCKED SOS / REGA (INSIDE SETTINGS) =====
   let sosLat = null, sosLon = null, sosAltM = null, sosAccM = null;
   let sosUnlockTimer = null, sosCountdownInt = null, sosUnlockedUntil = 0;
@@ -3784,8 +3785,8 @@
   }
 
   function updateSosUI() {
-    const lat = sosLat != null ? sosLat : (gliderMarker ? gliderMarker.getLatLng().lat : null);
-    const lon = sosLon != null ? sosLon : (gliderMarker ? gliderMarker.getLatLng().lng : null);
+    const lat = sosLat != null ? sosLat : (gliderMarker ? gliderMarker.getLngLat().lat : null);
+    const lon = sosLon != null ? sosLon : (gliderMarker ? gliderMarker.getLngLat().lng : null);
     const wgsEl = document.getElementById("sosWgs84");
     const dmsEl = document.getElementById("sosDms");
     const lvEl = document.getElementById("sosLv95");
@@ -3890,7 +3891,7 @@
       if (pt[2] != null && isFinite(pt[2]) && pt[2] > maxAlt) maxAlt = pt[2];
       if (i > 0) {
         const prev = liveTrackPts[i - 1];
-        distM += map.distance([prev[0], prev[1]], [pt[0], pt[1]]);
+        distM += distMeters([prev[0], prev[1]], [pt[0], pt[1]]);
         if (prev[2] != null && pt[2] != null && pt[2] > prev[2]) gainM += (pt[2] - prev[2]);
         const v = computeSegmentVario(prev, pt, hist);
         if (v != null && isFinite(v) && v > maxClimb) maxClimb = v;
@@ -3994,50 +3995,42 @@
     showToast("✅ IGC exportiert (" + liveTrackPts.length + " Punkte)");
   };
 
+
   function updateGliderOnMap(lat, lon, headingDeg, accuracyM, altM, tsMs) {
-    if (lat == null || lon == null || !isFinite(lat) || !isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return;
-    sosLat = lat;
-    sosLon = lon;
-    if (altM != null && isFinite(altM)) sosAltM = altM;
-    if (accuracyM != null && isFinite(accuracyM)) sosAccM = accuracyM;
-    recordLiveTrackPoint(lat, lon, altM, tsMs);
-    if (menuSheet && menuSheet.classList.contains("open")) {
-      updateSosUI();
-      updateFlightStatsUI();
-    }
-    const h = headingDeg != null && !isNaN(headingDeg) ? headingDeg : lastHeading;
+    // NaN / non-finite GPS guard — never crashes map or wipes last valid SOS coordinates!
+    if (typeof lat !== "number" || typeof lon !== "number" || !isFinite(lat) || !isFinite(lon)) return;
+    lastOwnPos = [lat, lon];
+    if (altM != null && isFinite(altM)) lastOwnAltM = altM;
+
     if (!gliderMarker) {
-      gliderMarker = L.marker([lat, lon], { icon: makeGliderIcon(0), zIndexOffset: 1000 }).addTo(map);
+      gliderEl = document.createElement("div");
+      gliderEl.innerHTML = makeGliderSvg(headingDeg);
+      gliderMarker = new maplibregl.Marker({ element: gliderEl, anchor: "center", rotationAlignment: "map" })
+        .setLngLat([lon, lat])
+        .addTo(map);
     } else {
-      gliderMarker.setLatLng([lat, lon]);
-    }
-    if (typeof window.__syncGliderTransform === "function" && isFinite(h)) {
-      window.__syncGliderTransform(h);
+      gliderMarker.setLngLat([lon, lat]);
+      if (gliderEl) gliderEl.innerHTML = makeGliderSvg(headingDeg);
     }
 
-    if (accuracyM && accuracyM < 500) {
-      if (!accuracyCircle) {
-        accuracyCircle = L.circle([lat, lon], {
-          renderer: sharedCanvasRenderer,
-          radius: accuracyM,
-          color: "#38bdf8",
-          weight: 1,
-          fillColor: "#38bdf8",
-          smoothFactor: 2.0, fillOpacity: 0.12
-        }).addTo(map);
-      } else {
-        accuracyCircle.setLatLng([lat, lon]).setRadius(accuracyM);
-      }
+    if (accuracyM && isFinite(accuracyM) && accuracyM > 8 && accuracyM < 400) {
+      setGeoSource("gps-acc", {
+        type: "FeatureCollection",
+        features: [{ type: "Feature", geometry: { type: "Polygon", coordinates: [makeCircleRingLonLat(lat, lon, accuracyM, 32)] }, properties: {} }]
+      });
+    } else {
+      setGeoSource("gps-acc", EMPTY_FC);
     }
 
-    // Smart Auto-Follow: pans cleanly WITHOUT fighting active zoom/drag gestures or changing zoom level!
-    if (autoFollow && !isUserDragging && !isUserZooming && !map._animatingZoom) {
-      map.panTo([lat, lon], { animate: false });
+    if (autoFollow) {
+      map.easeTo({ center: [lon, lat], duration: 280, essential: true });
     }
+    recordLiveTrackPoint(lat, lon, altM, tsMs);
+    updateSosUI();
     syncRecenterButton();
+    // Refresh Buddy relative altitudes immediately when own altitude updates
+    if (lastOgnTargets && lastOgnTargets.length) renderOgnTargets(lastOgnTargets);
   }
-
-  // Triggered ONLY on explicit user tap (never on page load — iOS Home-Screen PWA requirement!)
   function startGps(silentRestart) {
     if (!("geolocation" in navigator)) {
       if (!silentRestart) showToast("GPS auf diesem Gerät nicht verfügbar", 4500);
@@ -4047,7 +4040,7 @@
       try { navigator.geolocation.clearWatch(gpsWatchId); } catch (_) {}
       gpsWatchId = null;
     }
-    stopDemoFlight();
+    
     startCompass();
     if (!silentRestart) autoFollow = true;
     lastGpsFixAt = Date.now();
@@ -4137,8 +4130,10 @@
   }
   function distMeters(a, b) {
     const R = 6371000, toR = Math.PI / 180;
-    const dLat = (b.lat - a.lat) * toR, dLon = (b.lon - a.lon) * toR;
-    const x = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * toR) * Math.cos(b.lat * toR) * Math.sin(dLon / 2) ** 2;
+    const aLat = Array.isArray(a) ? a[0] : a.lat, aLon = Array.isArray(a) ? a[1] : (a.lon ?? a.lng);
+    const bLat = Array.isArray(b) ? b[0] : b.lat, bLon = Array.isArray(b) ? b[1] : (b.lon ?? b.lng);
+    const dLat = (bLat - aLat) * toR, dLon = (bLon - aLon) * toR;
+    const x = Math.sin(dLat / 2) ** 2 + Math.cos(aLat * toR) * Math.cos(bLat * toR) * Math.sin(dLon / 2) ** 2;
     return 2 * R * Math.asin(Math.sqrt(x));
   }
   function bearingDeg(a, b) {
@@ -4177,7 +4172,7 @@
       h = (360 - e.alpha + getScreenAngle() + 360) % 360;
     }
     if (h == null || isNaN(h)) return;
-    compassHeading = h;
+    compassHeading = h; if (typeof window.__applyHeadingRotation === "function") window.__applyHeadingRotation(h);
     compassAt = Date.now();
     if (!gpsMoving && demoTimer == null) {
       lastHeading = h;
@@ -4222,29 +4217,19 @@
     if (typeof window.__kickRot === "function") window.__kickRot();
   });
 
-  function snapToInFlight() {
-    isUserDragging = false;
-    isUserZooming = false;
-    map._animatingZoom = false;
-    map.stop();
-    autoFollow = true;
-    userZoomed = false;
-    if (gliderMarker) {
-      map.setView(gliderMarker.getLatLng(), INFLIGHT_ZOOM, { animate: false });
-    } else {
-      if (typeof startGps === "function" && gpsWatchId == null) { try { startGps(); } catch (_) {} }
-      map.setView([46.6863, 7.8632], INFLIGHT_ZOOM, { animate: false });
-    }
-    if (typeof startCompass === "function") { try { startCompass(); } catch (_) {} }
-    if (typeof window.__setRotMode === "function") window.__setRotMode("course", true);
-    syncRecenterButton();
-    showToast("🎯 In-Flight: Zentriert, Zoom 15 & KURS ↑");
-  }
-  window.__snapToInFlight = snapToInFlight;
-  L.DomEvent.disableClickPropagation(recenterBtn);
-  L.DomEvent.disableScrollPropagation(recenterBtn);
-  recenterBtn.onclick = (e) => { if (e) { e.preventDefault(); e.stopPropagation(); } snapToInFlight(); };
 
+  // Instant, buttery snap-back to Silvan's position
+  function snapToInFlight() {
+    autoFollow = true;
+    const target = lastOwnPos || (gliderMarker ? [gliderMarker.getLngLat().lat, gliderMarker.getLngLat().lng] : null);
+    if (target) {
+      map.easeTo({ center: [target[1], target[0]], zoom: 13.5, duration: 280, essential: true });
+    } else {
+      startGps();
+    }
+    syncRecenterButton();
+  }
+  if (btnRecenter) btnRecenter.onclick = snapToInFlight;
   // ===== SCREEN WAKE LOCK =====
   let wakeLock = null;
   async function requestWakeLock() {
@@ -4270,73 +4255,6 @@
       requestWakeLock();
     }
   });
-
-  // ===== DEMO-FLUG SIMULATION (Smart Auto-Follow + Free Zoom!) =====
-  let demoTimer = null;
-  let demoIdx = 0;
-  // v3.3.1: Realistisches Thermik- & Talquerungs-Höhenprofil (20s Takt -> -3.2 bis +4.2 m/s Vario-Farben!)
-  const DEMO_TRACK = [
-    [46.6986, 7.8511, 1340, 62, 31],
-    [46.7010, 7.8575, 1354, 58, 32],
-    [46.7038, 7.8645, 1384, 55, 30],
-    [46.7068, 7.8725, 1440, 52, 28],
-    [46.7098, 7.8805, 1522, 50, 26],
-    [46.7130, 7.8895, 1604, 54, 27],
-    [46.7168, 7.8990, 1656, 56, 30],
-    [46.7215, 7.9120, 1660, 60, 36],
-    [46.7260, 7.9245, 1658, 64, 38],
-    [46.7305, 7.9370, 1644, 68, 40],
-    [46.7350, 7.9510, 1608, 72, 42],
-    [46.7395, 7.9660, 1546, 76, 44],
-    [46.7438, 7.9820, 1482, 80, 44],
-    [46.7478, 7.9990, 1446, 84, 41],
-    [46.7512, 8.0170, 1432, 88, 38],
-    [46.7538, 8.0360, 1434, 92, 36],
-    [46.7550, 8.0560, 1468, 96, 32],
-    [46.7535, 8.0780, 1544, 104, 29],
-    [46.7495, 8.1020, 1618, 112, 30],
-    [46.7435, 8.1280, 1650, 118, 35]
-  ];
-
-  function startDemoFlight() {
-    stopGps();
-    stopDemoFlight();
-    demoIdx = 0;
-    autoFollow = true;
-    let demoClockMs = Date.now();
-    map.panTo([DEMO_TRACK[0][0], DEMO_TRACK[0][1]], { animate: false });
-
-    const step = () => {
-      const p = DEMO_TRACK[demoIdx % DEMO_TRACK.length];
-      if (demoIdx > 0 && demoIdx % DEMO_TRACK.length === 0) demoClockMs += 180000;
-      else if (demoIdx > 0) demoClockMs += 20000;
-      updateHud(p[2], p[3], p[4], "demo", "DEMO");
-      updateGliderOnMap(p[0], p[1], p[3], 12, p[2], demoClockMs);
-      demoIdx++;
-    };
-    step();
-    demoTimer = setInterval(step, 900);
-
-    const btn = document.getElementById("btnDemoFlight");
-    if (btn) { btn.textContent = "⏹ Stop"; btn.classList.add("stop"); }
-    closeAllSheets();
-    syncRecenterButton();
-    showToast("Demo-Flug aktiv (Zoom bleibt frei!)");
-  }
-
-  function stopDemoFlight() {
-    if (demoTimer) {
-      clearInterval(demoTimer);
-      demoTimer = null;
-    }
-    if (demoTrail) {
-      map.removeLayer(demoTrail);
-      demoTrail = null;
-    }
-    const btn = document.getElementById("btnDemoFlight");
-    if (btn) { btn.textContent = "🪂 Demo"; btn.classList.remove("stop"); }
-    syncRecenterButton();
-  }
 
   // ===== SHEETS UI =====
   const backdrop = document.getElementById("sheetBackdrop");
@@ -4367,14 +4285,13 @@
   backdrop.onclick = closeAllSheets;
   document.querySelectorAll("[data-close]").forEach((b) => (b.onclick = closeAllSheets));
 
+
   // ===== WIRE UP BUTTONS =====
   document.getElementById("btnGps").onclick = () => {
     startCompass();
     if (gpsWatchId != null) {
-      if (!autoFollow && gliderMarker) {
-        autoFollow = true;
-        map.panTo(gliderMarker.getLatLng(), { animate: true, duration: 0.35 });
-        syncRecenterButton();
+      if (!autoFollow && lastOwnPos) {
+        snapToInFlight();
         showToast("Auto-Zentrieren wieder aktiv");
       } else {
         stopGps();
@@ -4387,19 +4304,11 @@
 
   const btnWakeEl = document.getElementById("btnWake");
   if (btnWakeEl) btnWakeEl.onclick = () => {
-    if (wakeLock) {
-      releaseWakeLock();
-      showToast("Bildschirm-Wach aus");
-    } else {
-      requestWakeLock();
-      showToast("Bildschirm bleibt wach");
-    }
+    if (wakeLock) { releaseWakeLock(); showToast("Bildschirm-Wach aus"); }
+    else { requestWakeLock(); showToast("Bildschirm bleibt wach"); }
   };
 
-  const openAirspaceList = () => {
-    renderAirspaceSheet();
-    openSheet(airspaceSheet);
-  };
+  const openAirspaceList = () => { renderAirspaceSheet(); openSheet(airspaceSheet); };
   const btnAsSheet = document.getElementById("btnAirspaceSheet");
   if (btnAsSheet) btnAsSheet.onclick = openAirspaceList;
   const btnOpenAirspaces = document.getElementById("btnOpenAirspaces");
@@ -4409,7 +4318,7 @@
   const btnWindRef = document.getElementById("btnWindRefresh");
   if (btnWindRef) btnWindRef.onclick = () => fetchLiveWind(true);
 
-  function bindLayerToggle(btnId, layer, label, onEnable, onDisable) {
+  function bindGpuToggle(btnId, layerIds, label, onChange) {
     const btn = document.getElementById(btnId);
     if (!btn) return;
     btn.onclick = () => {
@@ -4418,107 +4327,69 @@
         ? document.getElementById("kk7StatePill")
         : (btnId === "togLandings" ? document.getElementById("landingsStatePill") : null);
       if (pill) pill.textContent = on ? "EIN" : "AUS";
-      if (on) {
-        layer.addTo(map);
-        if (onEnable) onEnable();
-      } else {
-        map.removeLayer(layer);
-        if (onDisable) onDisable();
-      }
+      setLayerVis(layerIds, on);
+      if (onChange) onChange(on);
       showToast(label + ": " + (on ? "EIN" : "AUS"));
     };
   }
-  bindLayerToggle("togCable", cableLayer, "BAZL Kabel");
-  bindLayerToggle("togKk7", kk7Layer, "kk7 Thermik");
-  bindLayerToggle("togLandings", landingGroup, "Landeplätze", renderViewportLandings, () => { landingActiveKeys.clear(); });
-  bindLayerToggle("togWind", windGroup, "Live-Wind", renderVisibleWindMarkers);
-  bindLayerToggle("togAirspace", airspaceGroup, "Lufträume", () => { lsrGroup.addTo(map); heliGroup.addTo(map); updateAirspaceLabels(); }, () => { map.removeLayer(lsrGroup); map.removeLayer(heliGroup); });
-  bindLayerToggle("togTakeoffs", takeoffGroup, "Startplätze");
+  bindGpuToggle("togCable", ["bazl-seile-casing", "bazl-seile-line"], "BAZL Kabel", (on) => { bazlEnabled = on; });
+  bindGpuToggle("togKk7", ["kk7-layer"], "kk7 Thermik", (on) => { kk7Enabled = on; });
+  bindGpuToggle("togLandings", ["landings-circle", "landings-label"], "Landeplätze", (on) => { landingsEnabled = on; });
+  bindGpuToggle("togWind", ["wind-symbols"], "Live-Wind", (on) => { windEnabled = on; });
+  bindGpuToggle("togAirspace", ["airspaces-fill", "airspaces-line", "airspaces-labels", "lsr-fill", "lsr-line", "lsr-labels-layer", "heliports-dot", "heliports-label"], "Lufträume", (on) => { airspaceEnabled = on; });
+  bindGpuToggle("togTakeoffs", ["takeoffs-dot", "takeoffs-label"], "Startplätze", (on) => { takeoffsEnabled = on; });
 
   function setBaseMap(key) {
     if (key === "pixel" || key === "segel") key = "topo";
-    if (!baseLayers[key]) return;
-    if (key !== currentBase) {
-      if (map.hasLayer(baseLayers[currentBase])) map.removeLayer(baseLayers[currentBase]);
-      if (chOverviewUnderlays[currentBase] && map.hasLayer(chOverviewUnderlays[currentBase])) map.removeLayer(chOverviewUnderlays[currentBase]);
-      if (worldUnderlays[currentBase] && map.hasLayer(worldUnderlays[currentBase])) map.removeLayer(worldUnderlays[currentBase]);
-      if (worldUnderlays[key]) {
-        worldUnderlays[key].addTo(map);
-        worldUnderlays[key].bringToBack();
-      }
-      if (chOverviewUnderlays[key]) chOverviewUnderlays[key].addTo(map);
-      baseLayers[key].addTo(map);
-      currentBase = key;
-    }
-    document.querySelectorAll("#baseMapGrid [data-base]").forEach((b) => b.classList.toggle("active", b.getAttribute("data-base") === key));
-    const qm = document.getElementById("btnQuickMap");
-    if (qm) qm.textContent = key === "topo" ? "🗺️ Topo" : "🛰️ Sat";
-  }
-  window.__setBaseMap = setBaseMap;
-  window.__getBaseMap = () => currentBase;
-  document.querySelectorAll("#baseMapGrid [data-base]").forEach((btn) => {
-    btn.onclick = () => setBaseMap(btn.getAttribute("data-base"));
-  });
-
-  const kk7Slider = document.getElementById("kk7Opacity");
-  if (kk7Slider) kk7Slider.oninput = () => {
-    const v = parseInt(kk7Slider.value, 10);
-    const lbl = document.getElementById("kk7OpacityLbl");
-    if (lbl) lbl.textContent = v + "%";
-    kk7Layer.setOpacity(v / 100);
-  };
-
-  // ===== v3.3.1: LIVE FLARM / FANET & BUDDY-TRACKING (Open Glider Network, CORS-direkt) =====
-  const OGN_BUDDIES_KEY = "flugkarte_buddies_v1";
-  const OGN_REFRESH_MS = 5000;
-  let ognEnabled = false;
-  let ognBuddyOnly = false;
-  let ognTimer = null;
-  let ognLastTargets = [];
-  let buddyList = [];
-
-  function loadBuddies() {
-    try {
-      const raw = localStorage.getItem(OGN_BUDDIES_KEY) || "";
-      buddyList = raw.split(/[,;\n]+/).map((s) => s.trim()).filter(Boolean);
-    } catch { buddyList = []; }
-    const inp = document.getElementById("buddyInput");
-    if (inp) inp.value = buddyList.join(", ");
-  }
-  function saveBuddiesFromStr(str) {
-    buddyList = String(str || "").split(/[,;\n]+/).map((s) => s.trim()).filter(Boolean);
-    try { localStorage.setItem(OGN_BUDDIES_KEY, buddyList.join(", ")); } catch {}
-    const inp = document.getElementById("buddyInput");
-    if (inp) inp.value = buddyList.join(", ");
-    if (ognEnabled) renderOgnTargets(ognLastTargets);
-  }
-  function isBuddyTarget(t) {
-    if (!buddyList.length) return false;
-    const fields = [t.hex, t.ognId, t.reg, t.cn].filter(Boolean).map((s) => String(s).toUpperCase());
-    return buddyList.some((b) => {
-      const bu = b.toUpperCase();
-      return fields.some((f) => f === bu || (bu.length >= 3 && f.includes(bu)));
+    if (key !== "sat" && key !== "topo") return;
+    currentBase = key;
+    setLayerVis(["world-sat-layer", "ch-sat-layer"], key === "sat");
+    setLayerVis(["world-topo-layer", "ch-topo-layer"], key === "topo");
+    document.querySelectorAll("[data-base]").forEach((b) => {
+      b.classList.toggle("active", b.getAttribute("data-base") === key);
     });
   }
-  function toggleBuddyId(idStr) {
-    const clean = String(idStr || "").trim();
-    if (!clean) return;
-    const up = clean.toUpperCase();
-    const exists = buddyList.some((b) => b.toUpperCase() === up);
-    if (exists) buddyList = buddyList.filter((b) => b.toUpperCase() !== up);
-    else buddyList.push(clean);
-    saveBuddiesFromStr(buddyList.join(", "));
-    showToast(exists ? "Buddy entfernt: " + clean : "⭐ Buddy gespeichert: " + clean);
-  }
-  window.__toggleBuddyId = toggleBuddyId;
+  document.querySelectorAll("[data-base]").forEach((b) => {
+    b.onclick = () => {
+      setBaseMap(b.getAttribute("data-base"));
+      showToast("Karte: " + (currentBase === "sat" ? "Satellit" : "Topo"));
+    };
+  });
 
-  function ognIconForType(acType) {
-    if (acType === 7) return { ico: "🪂", label: "Gleitschirm", pg: true };
-    if (acType === 6) return { ico: "🔺", label: "Delta", pg: true };
-    if (acType === 1) return { ico: "✈️", label: "Segelflug", pg: false };
-    if (acType === 3) return { ico: "🚁", label: "Heli", pg: false };
-    if (acType === 11) return { ico: "🎈", label: "Ballon", pg: false };
-    return { ico: "🛩️", label: "Flugzeug", pg: false };
+  // ===== v5.0.0 FLARM / FANET BUDDIES ONLY + TAP-TO-TOGGLE LIVE TRACK + RELATIVE ALTITUDE =====
+  const OGN_BUDDY_KEY = "flugkarte_ogn_buddies_v500";
+  const OGN_REFRESH_MS = 5000;
+  const OGN_TRAIL_MAX_PTS = 60;
+  const OGN_TRAIL_MAX_AGE_MS = 10 * 60 * 1000;
+  let ognEnabled = false;
+  let ognTimer = null;
+  let lastOgnTargets = [];
+  const ognTrails = new Map(); // id -> Array<[lon, lat, tsMs]>
+  const selectedBuddyTrackIds = new Set(); // ONLY tapped buddies show their live track!
+
+  // Parse saved buddies: supports "3E1234=Marco, DD9A12=Lukas" or plain "3E1234, DD9A12"
+  function loadBuddiesMap() {
+    const out = new Map();
+    try {
+      const raw = localStorage.getItem(OGN_BUDDY_KEY) || localStorage.getItem("flugkarte_ogn_buddies_v1") || "";
+      for (const part of raw.split(/[\n,;]+/)) {
+        const s = part.trim();
+        if (!s) continue;
+        const eq = s.indexOf("=");
+        if (eq > 0) {
+          const id = s.slice(0, eq).trim().toUpperCase();
+          const name = s.slice(eq + 1).trim();
+          if (id) out.set(id, name || id);
+        } else {
+          out.set(s.toUpperCase(), s.toUpperCase());
+        }
+      }
+    } catch {}
+    return out;
+  }
+
+  function saveBuddiesFromStr(str) {
+    try { localStorage.setItem(OGN_BUDDY_KEY, String(str || "").trim()); } catch {}
   }
 
   function setOgnStatus(msg) {
@@ -4526,337 +4397,274 @@
     if (el) el.textContent = msg;
   }
 
-  function renderOgnTargets(targets) {
-    ognGroup.clearLayers();
-    if (!ognEnabled) return;
-    const center = map.getCenter();
-    const scored = [];
-    for (const t of targets) {
-      const buddy = isBuddyTarget(t);
-      if (ognBuddyOnly && !buddy) continue;
-      const dist = map.distance(center, [t.lat, t.lon]);
-      const prio = buddy ? 0 : (t.acType === 7 || t.acType === 6 ? 1 : (t.acType === 1 ? 2 : 3));
-      scored.push({ t, buddy, prio, dist });
+  function recordBuddyTrail(id, lon, lat, nowMs) {
+    let arr = ognTrails.get(id);
+    if (!arr) { arr = []; ognTrails.set(id, arr); }
+    const last = arr.length ? arr[arr.length - 1] : null;
+    if (!last || distMeters([last[1], last[0]], [lat, lon]) >= 10) {
+      arr.push([lon, lat, nowMs]);
     }
-    scored.sort((a, b) => a.prio - b.prio || a.dist - b.dist);
-    const shown = scored.slice(0, 80);
-    let buddyCount = 0;
+    const cutoff = nowMs - OGN_TRAIL_MAX_AGE_MS;
+    while (arr.length > OGN_TRAIL_MAX_PTS || (arr.length > 2 && arr[0][2] < cutoff)) arr.shift();
+  }
 
-    for (const item of shown) {
-      const t = item.t;
-      const buddy = item.buddy;
-      if (buddy) buddyCount++;
-      const meta = ognIconForType(t.acType);
-      const dispName = t.reg || t.cn || t.hex || t.ognId || "FLARM";
-      const climbStr = isFinite(t.climb) ? ((t.climb >= 0 ? "+" : "") + t.climb.toFixed(1)) : "";
-      const altStr = isFinite(t.alt) ? Math.round(t.alt) + "m" : "";
-      const pillHtml = buddy
-        ? '<div class="ogn-pill buddy">⭐ ' + dispName + ' · ' + altStr + (climbStr ? ' · ' + climbStr : '') + '</div>'
-        : '<div class="ogn-pill' + (meta.pg ? ' pg' : '') + '">' + meta.ico + ' ' + altStr + (climbStr ? ' ' + climbStr : '') + '</div>';
-      const mk = L.marker([t.lat, t.lon], {
-        icon: L.divIcon({ className: "wind-marker", html: pillHtml, iconSize: [0, 0] }),
-        zIndexOffset: buddy ? 900 : (meta.pg ? 450 : 300)
-      });
-      const idForBuddy = (t.hex && t.hex !== "0") ? t.hex : (t.reg || t.ognId);
-      const popHtml =
-        '<div class="pop-title">' + (buddy ? '⭐ BUDDY · ' : meta.ico + ' ') + dispName + '</div>' +
-        '<div class="pop-grid">' +
-          '<span class="pop-k">Typ</span><span class="pop-v">' + meta.label + '</span>' +
-          '<span class="pop-k">Höhe</span><span class="pop-v">' + (isFinite(t.alt) ? fmtAlt(t.alt) + ' m' : '—') + '</span>' +
-          '<span class="pop-k">Steigen</span><span class="pop-v">' + (climbStr ? climbStr + ' m/s' : '—') + '</span>' +
-          '<span class="pop-k">Speed / Kurs</span><span class="pop-v">' + (isFinite(t.spd) ? Math.round(t.spd) + ' km/h' : '—') + ' · ' + (isFinite(t.trk) ? Math.round(t.trk) + '°' : '—') + '</span>' +
-          '<span class="pop-k">FLARM / OGN ID</span><span class="pop-v">' + (idForBuddy || '—') + '</span>' +
-          '<span class="pop-k">Alter</span><span class="pop-v">' + (isFinite(t.age) ? t.age + ' s' : '—') + '</span>' +
-        '</div>' +
-        (idForBuddy ? '<button class="seg-btn" style="margin-top:8px;width:100%;" onclick="window.__toggleBuddyId(\'' + String(idForBuddy).replace(/'/g, "") + '\')">' + (buddy ? '✕ Aus Buddies entfernen' : '⭐ Als Buddy speichern') + '</button>' : '');
-      mk.bindPopup(popHtml);
-      mk.addTo(ognGroup);
+  function renderOgnTargets(targets) {
+    lastOgnTargets = Array.isArray(targets) ? targets : [];
+    const buddies = loadBuddiesMap();
+    if (!ognEnabled || !buddies.size) {
+      setGeoSource("ogn-buddies", EMPTY_FC);
+      setGeoSource("ogn-trails", EMPTY_FC);
+      return;
     }
-    const stamp = fmtTimeZurich(new Date());
-    setOgnStatus("OGN Live: " + shown.length + " Ziele" + (buddyCount ? " (⭐ " + buddyCount + " Buddy" + (buddyCount === 1 ? "" : "s") + ")" : "") + " · " + stamp);
+
+    const nowMs = Date.now();
+    const dotFeatures = [];
+    const trailFeatures = [];
+
+    for (const t of lastOgnTargets) {
+      const id = String(t.id || "").toUpperCase();
+      const cn = String(t.cn || "").toUpperCase();
+      const matchedKey = buddies.has(id) ? id : (buddies.has(cn) ? cn : null);
+      if (!matchedKey) continue; // BUDDIES ONLY — zero clutter from unknown pilots!
+
+      const friendlyName = buddies.get(matchedKey) || t.cn || id;
+      recordBuddyTrail(matchedKey, t.lon, t.lat, nowMs);
+
+      // Relative altitude vs Silvan's own GPS altitude (+140 m green if higher, -80 m amber if lower, or absolute 2'140 m)
+      let relTxt = "";
+      let altColor = "#38bdf8";
+      let dotColor = "#f59e0b";
+      if (t.altM != null && isFinite(t.altM)) {
+        if (lastOwnAltM != null && isFinite(lastOwnAltM)) {
+          const diff = Math.round(t.altM - lastOwnAltM);
+          relTxt = (diff >= 0 ? "+" : "") + diff + " m";
+          altColor = diff >= 0 ? "#22c55e" : "#f59e0b";
+          dotColor = diff >= 0 ? "#22c55e" : "#f59e0b";
+        } else {
+          relTxt = Math.round(t.altM).toLocaleString("de-CH").replace(/\./g, "'") + " m";
+          altColor = "#e2e8f0";
+        }
+      }
+      const labelText = friendlyName + (relTxt ? " " + relTxt : "");
+
+      dotFeatures.push({
+        type: "Feature",
+        geometry: { type: "Point", coordinates: [t.lon, t.lat] },
+        properties: {
+          id: matchedKey,
+          name: friendlyName,
+          altM: t.altM != null ? Math.round(t.altM) : 0,
+          relTxt,
+          spdKmh: t.spdKmh != null ? Math.round(t.spdKmh) : null,
+          climbMs: t.climbMs != null ? t.climbMs : null,
+          labelText,
+          altColor,
+          dotColor
+        }
+      });
+
+      // Show buddy's rolling live trail ONLY when tapped/selected!
+      if (selectedBuddyTrackIds.has(matchedKey)) {
+        const tr = ognTrails.get(matchedKey);
+        if (tr && tr.length >= 2) {
+          trailFeatures.push({
+            type: "Feature",
+            geometry: { type: "LineString", coordinates: tr.map((p) => [p[0], p[1]]) },
+            properties: { id: matchedKey }
+          });
+        }
+      }
+    }
+
+    setGeoSource("ogn-buddies", { type: "FeatureCollection", features: dotFeatures });
+    setGeoSource("ogn-trails", { type: "FeatureCollection", features: trailFeatures });
+    setOgnStatus(dotFeatures.length + " von " + buddies.size + " Buddies live · Tippen = Track");
   }
 
   function parseOgnXml(xmlText) {
-    const outList = [];
+    const out = [];
     const re = /<m\s+a="([^"]+)"/g;
     let m;
     while ((m = re.exec(xmlText)) !== null) {
-      const p = m[1].split(",");
-      if (p.length < 11) continue;
-      const lat = parseFloat(p[0]), lon = parseFloat(p[1]);
-      const age = parseInt(p[6], 10);
-      if (!isFinite(lat) || !isFinite(lon) || (isFinite(age) && age > 600)) continue;
-      outList.push({
-        lat, lon,
-        cn: (p[2] || "").replace(/^_/, ""),
-        reg: p[3] || "",
-        alt: parseFloat(p[4]),
-        timeUtc: p[5] || "",
-        age,
-        trk: parseFloat(p[7]),
-        spd: parseFloat(p[8]),
-        climb: parseFloat(p[9]),
-        acType: parseInt(p[10], 10) || 0,
-        station: p[11] || "",
-        hex: p[12] && p[12] !== "0" ? p[12] : "",
-        ognId: p[13] || ""
-      });
+      const f = m[1].split(",");
+      if (f.length < 13) continue;
+      const lat = parseFloat(f[0]), lon = parseFloat(f[1]);
+      if (!isFinite(lat) || !isFinite(lon)) continue;
+      const cn = (f[2] || "").trim();
+      const altM = parseFloat(f[4]);
+      const spdKmh = parseFloat(f[8]);
+      const climbMs = parseFloat(f[9]);
+      const id = (f[12] || cn || "").trim().toUpperCase();
+      if (!id) continue;
+      out.push({ id, cn, lat, lon, altM: isFinite(altM) ? altM : null, spdKmh: isFinite(spdKmh) ? spdKmh : null, climbMs: isFinite(climbMs) ? climbMs : null });
     }
-    return outList;
+    return out;
   }
 
   async function fetchOgnLive() {
     if (!ognEnabled || document.hidden) return;
-    if (location.protocol === "file:") {
-      setOgnStatus("OGN Live: Im Browser via https://captainlyght.github.io/flugkarte/ aktiv (lokal file:// blockiert).");
+    const buddies = loadBuddiesMap();
+    if (!buddies.size) {
+      setOgnStatus("Noch keine Buddy-IDs gespeichert (z.B. 3E1234=Marco)");
+      setGeoSource("ogn-buddies", EMPTY_FC);
+      setGeoSource("ogn-trails", EMPTY_FC);
       return;
     }
     try {
-      const b = map.getBounds();
-      const north = Math.min(48.2, Math.max(45.5, b.getNorth() + 0.15)).toFixed(3);
-      const south = Math.min(48.2, Math.max(45.5, b.getSouth() - 0.15)).toFixed(3);
-      const east = Math.min(10.8, Math.max(5.7, b.getEast() + 0.25)).toFixed(3);
-      const west = Math.min(10.8, Math.max(5.7, b.getWest() - 0.25)).toFixed(3);
-      const url = "https://live.glidernet.org/lxml.php?a=0&b=" + north + "&c=" + south + "&d=" + east + "&e=" + west;
-      const resp = await fetch(url, { cache: "no-store" });
-      if (!resp.ok) throw new Error("HTTP " + resp.status);
-      const txt = await resp.text();
-      ognLastTargets = parseOgnXml(txt);
-      renderOgnTargets(ognLastTargets);
-    } catch (e) {
-      setOgnStatus("OGN Live: Feed momentan nicht erreichbar (offline oder CORS).");
+      const url = "https://live.glidernet.org/lxml.php?a=0&b=47.9&c=45.7&d=10.6&e=5.8&_=" + Date.now();
+      const res = await fetch(url, { cache: "no-store" });
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      const txt = await res.text();
+      renderOgnTargets(parseOgnXml(txt));
+    } catch (err) {
+      setOgnStatus("OGN nicht erreichbar (offline)");
     }
   }
 
   function setOgnEnabled(on) {
     ognEnabled = !!on;
-    const btn = document.getElementById("btnOgnToggle");
-    if (btn) {
-      btn.classList.toggle("active", ognEnabled);
-      btn.textContent = ognEnabled ? "📡 FLARM / FANET: EIN" : "📡 FLARM / FANET: AUS";
-    }
+    const tog = document.getElementById("togOgn");
+    if (tog) tog.classList.toggle("on", ognEnabled);
+    const pill = document.getElementById("ognStatePill");
+    if (pill) pill.textContent = ognEnabled ? "EIN" : "AUS";
     if (ognTimer) { clearInterval(ognTimer); ognTimer = null; }
     if (ognEnabled) {
-      setOgnStatus("OGN Live: lade FLARM / FANET Positionen…");
       fetchOgnLive();
       ognTimer = setInterval(fetchOgnLive, OGN_REFRESH_MS);
     } else {
-      ognGroup.clearLayers();
-      setOgnStatus("OGN Live-Traffic: AUS (direkt via Open Glider Network, 0% Bot-Verbrauch)");
+      setGeoSource("ogn-buddies", EMPTY_FC);
+      setGeoSource("ogn-trails", EMPTY_FC);
+      setOgnStatus("Buddies-Tracking pausiert");
     }
   }
 
-  loadBuddies();
-  const btnOgnToggle = document.getElementById("btnOgnToggle");
-  if (btnOgnToggle) btnOgnToggle.onclick = () => {
-    setOgnEnabled(!ognEnabled);
-    showToast("FLARM / FANET Traffic: " + (ognEnabled ? "EIN" : "AUS"));
-  };
-  const btnBuddyOnly = document.getElementById("btnBuddyOnly");
-  if (btnBuddyOnly) btnBuddyOnly.onclick = () => {
-    ognBuddyOnly = !ognBuddyOnly;
-    btnBuddyOnly.classList.toggle("active", ognBuddyOnly);
-    btnBuddyOnly.textContent = ognBuddyOnly ? "⭐ Nur Buddies: EIN" : "⭐ Nur Buddies: AUS";
-    if (ognEnabled) renderOgnTargets(ognLastTargets);
-    showToast(ognBuddyOnly ? "Zeige nur gespeicherte Buddies" : "Zeige alle FLARM / FANET Piloten");
-  };
-  const btnBuddySave = document.getElementById("btnBuddySave");
-  if (btnBuddySave) btnBuddySave.onclick = () => {
+  (function wireOgnUi() {
     const inp = document.getElementById("buddyInput");
-    saveBuddiesFromStr(inp ? inp.value : "");
-    showToast("⭐ " + buddyList.length + " Buddy-Einträge gespeichert");
-  };
-  document.addEventListener("visibilitychange", () => {
-    if (document.hidden) {
-      if (ognTimer) { clearInterval(ognTimer); ognTimer = null; }
-    } else if (ognEnabled) {
-      fetchOgnLive();
-      if (!ognTimer) ognTimer = setInterval(fetchOgnLive, OGN_REFRESH_MS);
+    const saved = localStorage.getItem(OGN_BUDDY_KEY) || localStorage.getItem("flugkarte_ogn_buddies_v1") || "";
+    if (inp) inp.value = saved;
+    const saveBtn = document.getElementById("btnSaveBuddies");
+    if (saveBtn && inp) {
+      saveBtn.onclick = () => {
+        saveBuddiesFromStr(inp.value);
+        const cnt = loadBuddiesMap().size;
+        showToast(cnt + " Buddy" + (cnt === 1 ? "" : "s") + " gespeichert");
+        if (ognEnabled) fetchOgnLive();
+      };
     }
-  });
-  window.__getOgnRefreshMs = () => OGN_REFRESH_MS;
-  window.__isOgnTimerActive = () => !!ognTimer;
-  window.__setOgnTestTargets = (list) => { ognLastTargets = list || []; if (ognEnabled) renderOgnTargets(ognLastTargets); };
-
-  document.querySelectorAll("[data-jump]").forEach((btn) => {
-    btn.onclick = () => {
-      const [lat, lon, z] = btn.getAttribute("data-jump").split(",").map(Number);
-      autoFollow = false;
-      syncRecenterButton();
-      map.setView([lat, lon], z);
-      closeAllSheets();
+    const tog = document.getElementById("togOgn");
+    if (tog) tog.onclick = () => setOgnEnabled(!ognEnabled);
+    window.__injectBuddyTargets = (arr) => { ognEnabled = true; renderOgnTargets(arr); };
+    window.__getOgnState = () => ({ trails: [...ognTrails.entries()].map(([k,v]) => [k, v.length]), selected: [...selectedBuddyTrackIds], lastTrailsFc: pendingSources["ogn-trails"]?.features?.length || 0 });
+    window.__setTestGps = (lat, lon, altM) => updateGliderOnMap(lat, lon, 90, 10, altM, Date.now());
+    window.__toggleBuddyTrack = (id) => {
+      const k = String(id).toUpperCase();
+      if (selectedBuddyTrackIds.has(k)) selectedBuddyTrackIds.delete(k);
+      else selectedBuddyTrackIds.add(k);
+      renderOgnTargets(lastOgnTargets);
     };
-  });
+  })();
 
-  document.getElementById("btnDemoFlight").onclick = () => {
-    if (demoTimer) {
-      stopDemoFlight();
-      updateHud(null, null, null, "", "GPS AUS");
-      showToast("Demo-Flug gestoppt");
-    } else {
-      startDemoFlight();
-    }
-  };
-
-  // v3.2.0: Airspace status is 100% automatic (Zurich time + DABS); no manual HX override handlers.
-  document.getElementById("btnImportDabs").onclick = () => {
-    applyDabsImport(document.getElementById("dabsInput").value);
-  };
-  document.getElementById("dabsFile").onchange = (ev) => {
-    const file = ev.target.files && ev.target.files[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      document.getElementById("dabsInput").value = String(reader.result || "");
-      applyDabsImport(String(reader.result || ""));
-    };
-    reader.readAsText(file);
-  };
-
-
-  // ===== AUTOMATIC DABS (dabs-today.json) — only ACTIVE LSRs are drawn =====
+  // ===== AUTOMATIC DABS (dabs-today.json) — BOLD RED ACTIVE LS-R / LS-D ON WEBGL GPU =====
   const DABS_URL = "./dabs-today.json";
   const DABS_RELOAD_MS = 15 * 60 * 1000;
-  const MIL_ALIASES = {
-    "meiringen-ctr": ["CTR_LSMM"], "meiringen-tma": "TMA_LSMM", "meiringen": ["CTR_LSMM", "TMA_LSMM"], "lsmm": ["CTR_LSMM", "TMA_LSMM"], "lsmm_ctr": ["CTR_LSMM"], "lsmm_tma": "TMA_LSMM",
-    "sion-ctr": ["CTR_LSGS"], "sion-tma": "TMA_LSGS", "sion": ["CTR_LSGS", "TMA_LSGS"], "lsgs": ["CTR_LSGS", "TMA_LSGS"], "lsgs_ctr": ["CTR_LSGS"], "lsgs_tma": "TMA_LSGS",
-    "emmen-ctr": ["CTR_LSME_1", "CTR_LSME_2"], "emmen": ["CTR_LSME_1", "CTR_LSME_2", "TMA_LSME"], "lsme": ["CTR_LSME_1", "CTR_LSME_2", "TMA_LSME"],
-    "alpnach-ctr": ["CTR_LSMA"], "alpnach": ["CTR_LSMA", "TMA_LSMA"], "lsma": ["CTR_LSMA", "TMA_LSMA"],
-    "buochs-ctr": ["CTR_LSZC"], "buochs": ["CTR_LSZC"], "lszc": ["CTR_LSZC"],
-    "payerne-ctr": ["CTR_LSMP"], "payerne": ["CTR_LSMP", "TMA_LSMP"], "lsmp": ["CTR_LSMP", "TMA_LSMP"],
-    "dubendorf": ["CTR_LSMD", "TMA_LSMD"], "duebendorf": ["CTR_LSMD", "TMA_LSMD"], "lsmd": ["CTR_LSMD", "TMA_LSMD"],
-    "locarno": ["CTR_LSZL", "TMA_LSZL"], "lszl": ["CTR_LSZL", "TMA_LSZL"], "lsmo": ["CTR_LSZL", "TMA_LSZL"],
-    "grenchen": ["CTR_LSZG", "RMZ_GRENCHEN"], "lszg": ["CTR_LSZG", "RMZ_GRENCHEN"],
-    "bern": ["CTR_LSZB"], "lszb": ["CTR_LSZB"], "lugano": ["CTR_LSZA"], "lsza": ["CTR_LSZA"],
-    "altenrhein": ["CTR_LSZR"], "st-gallen": ["CTR_LSZR"], "lszr": ["CTR_LSZR"],
-    "samedan": ["FIZ_SAMEDAN"], "lszs": ["FIZ_SAMEDAN"],
-    "reichenbach": [], "lsgr": []
-  };
   let dabsData = null;
-  let dabsLoadState = "loading"; // loading | ok | none | stale
-  let manualMilOverride = false;
+  let dabsLoadState = "idle";
   let lsrRenderedCount = 0;
 
   function zurichDateStr(d) {
     try {
-      const p = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Zurich", year: "numeric", month: "2-digit", day: "2-digit" }).format(d || new Date());
-      return p;
-    } catch { return (d || new Date()).toISOString().slice(0, 10); }
+      const parts = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Zurich", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(d || getNowDate());
+      const g = (t) => (parts.find((p) => p.type === t) || {}).value || "";
+      return g("year") + "-" + g("month") + "-" + g("day");
+    } catch { return new Date().toISOString().slice(0, 10); }
   }
-
-  const ICAO_PLACE = { LSMM: "MEIRINGEN", LSGS: "SION", LSME: "EMMEN", LSMA: "ALPNACH", LSZC: "BUOCHS", LSMP: "PAYERNE", LSMD: "DUEBENDORF", LSZL: "LOCARNO", LSMO: "LOCARNO", LSZG: "GRENCHEN", LSZB: "BERN", LSZA: "LUGANO", LSZR: "ST_GALLEN" };
   function expandMilTarget(t) {
-    if (Array.isArray(t)) return t.flatMap(expandMilTarget);
-    if (typeof t !== "string") return [];
-    const direct = AIRSPACES.filter((a) => a.id === t).map((a) => a.id);
-    if (direct.length) return direct;
-    const m = t.match(/^(CTR|TMA)_([A-Z0-9]+)/);
-    if (m) {
-      const kind = m[1].toLowerCase();
-      const place = ICAO_PLACE[m[2]] || m[2];
-      return AIRSPACES.filter((a) => a.kind === kind && a.id.includes(place)).map((a) => a.id);
+    const u = String(t || "").toUpperCase().replace(/[^A-Z0-9_]/g, "");
+    const out = [];
+    for (const a of AIRSPACES) {
+      if (a.hx && a.id.toUpperCase().includes(u)) out.push(a.id);
     }
-    return AIRSPACES.filter((a) => a.id.includes(t)).map((a) => a.id);
+    return out;
   }
-  function resolveMilIds(key) {
-    const k = String(key || "").trim();
-    const direct = AIRSPACES.find((a) => a.id.toUpperCase() === k.toUpperCase());
-    if (direct) return [direct.id];
-    return expandMilTarget(MIL_ALIASES[k.toLowerCase()] || []);
-  }
-
+  function resolveMilIds(key) { return expandMilTarget(key); }
   function activeLsrsOf(data) {
-    if (!data || !Array.isArray(data.activeLsrs)) return [];
-    return data.activeLsrs.filter((z) => {
-      if (!z || z.active === false) return false;
-      const hasPoly = Array.isArray(z.polygon) && z.polygon.length >= 3;
-      const hasCircle = !!(z.circle && isFinite(z.circle.lat) && isFinite(z.circle.lon) && isFinite(z.circle.radiusNm));
-      const hasCode = !!(lsrCodeOf(z.name) || lsrCodeOf(z.id) || lsrCodeOf(z.notam));
-      const hasNoteCoord = !!(z.note && parseDabsNoteCircle(z.note));
-      return hasPoly || hasCircle || hasCode || hasNoteCoord;
-    });
-  }
-
-  function lsrLabelCenter(z, fallbackCircle) {
-    if (Array.isArray(z.polygon) && z.polygon.length >= 3) {
-      let la = 0, lo = 0;
-      for (const p of z.polygon) { la += +p[0]; lo += +p[1]; }
-      return [la / z.polygon.length, lo / z.polygon.length];
-    }
-    const c = z.circle || fallbackCircle;
-    return c ? [+c.lat, +c.lon] : [46.8, 8.2];
+    if (!data) return [];
+    const list = Array.isArray(data.activeLsrs) ? data.activeLsrs
+      : (Array.isArray(data.active_lsr) ? data.active_lsr
+      : (Array.isArray(data.activeLsr) ? data.activeLsr
+      : (Array.isArray(data.lsr) ? data.lsr
+      : (Array.isArray(data.zones) ? data.zones : []))));
+    return list.filter(Boolean);
   }
 
   function renderActiveLsrs() {
-    lsrGroup.clearLayers();
+    const polyFeatures = [];
+    const lblFeatures = [];
+    const entries = activeLsrsOf(dabsData);
     lsrRenderedCount = 0;
-    const list = dabsData ? activeLsrsOf(dabsData) : [];
-    const embedded = new Set(AIRSPACES.filter((a) => a.kind === "lsr" || a.kind === "lsd").map((a) => String(a.code || "").toUpperCase()));
-    renderAirspaces(true);
-    for (const z of list) {
-      const code = lsrCodeOf(z.name) || lsrCodeOf(z.id) || lsrCodeOf(z.notam);
-      if (code && (embedded.has(code) || [...embedded].some((e) => e.startsWith(code) && /^[A-Z]$/.test(e.slice(code.length))))) { lsrRenderedCount++; continue; }
-      const parsedCircle = (!Array.isArray(z.polygon) || z.polygon.length < 3) && !(z.circle && isFinite(z.circle.lat))
-        ? parseDabsNoteCircle(z.note)
-        : null;
-      const circleObj = (z.circle && isFinite(z.circle.lat) && isFinite(z.circle.lon) && isFinite(z.circle.radiusNm)) ? z.circle : parsedCircle;
-      if (!(Array.isArray(z.polygon) && z.polygon.length >= 3) && !circleObj) continue;
 
-      const style = { color: "#ff1e1e", weight: 3.5, opacity: 1, fillColor: "#ff1e1e", smoothFactor: 2.0, fillOpacity: 0.24 };
-      const shape = (Array.isArray(z.polygon) && z.polygon.length >= 3)
-        ? L.polygon(z.polygon.map((p) => [+p[0], +p[1]]), style)
-        : L.circle([+circleObj.lat, +circleObj.lon], Object.assign({ radius: +circleObj.radiusNm * 1852 }, style));
-      const band = [z.lower, z.upper].filter(Boolean).join("–");
-      const aglHint = (z.lower && /gnd|sfc/i.test(String(z.lower))) ? "AGL: ab Boden" : "";
-      const labelHtml =
-        '<div class="as-pill active dabs-lsr">' +
-          '<div class="as-head"><span>' + String(z.name || z.id || "LS-R") + '</span><span class="as-st">● AKTIV (DABS)</span></div>' +
-          (z.timeWindow ? '<div class="as-sub">🕒 ' + String(z.timeWindow) + '</div>' : '') +
-          (band ? '<div class="as-sub">' + band + '</div>' : '') +
-          (aglHint ? '<div class="as-agl">' + aglHint + '</div>' : '') +
-        '</div>';
-      shape.bindPopup(
-        '<div class="pop-title">' + (z.name || "LS-R") + '</div>' +
+    for (const entry of entries) {
+      const code = typeof entry === "string" ? entry : (entry.name || entry.notam || entry.code || entry.id || "");
+      const cleanCode = lsrCodeOf(code) || String(code).toUpperCase();
+      if (!cleanCode) continue;
+      const times = (typeof entry === "object" && (entry.timeWindow || entry.times)) ? (entry.timeWindow || entry.times) : "Heute aktiv (DABS)";
+      const band = (typeof entry === "object" && entry.band) ? entry.band : ((entry.lower || entry.upper) ? ((entry.lower || "GND") + "–" + (entry.upper || "")) : "");
+      const note = (typeof entry === "object" && entry.note) ? entry.note : "";
+      const popupHtml =
+        '<div class="pop-title">🚨 ' + cleanCode + ' — AKTIV (DABS)</div>' +
         '<div class="pop-grid">' +
-          '<span class="pop-k">Status</span><span class="pop-v"><span style="color:#fca5a5;font-weight:900;">🔴 AKTIV (DABS)</span></span>' +
-          '<span class="pop-k">Typ</span><span class="pop-v">' + (z.type || "LS-R") + '</span>' +
-          '<span class="pop-k">Untergrenze</span><span class="pop-v">' + (z.lower || "—") + '</span>' +
-          '<span class="pop-k">Obergrenze</span><span class="pop-v">' + (z.upper || "—") + '</span>' +
-          '<span class="pop-k">Zeitfenster</span><span class="pop-v">' + (z.timeWindow || "—") + '</span>' +
-        '</div>' + (z.note ? '<div style="margin-top:6px;font-size:11px;color:#cbd5e1;">' + String(z.note) + '</div>' : "")
-      );
-      shape.addTo(lsrGroup);
-      L.marker(lsrLabelCenter(z, circleObj), {
-        interactive: false,
-        icon: L.divIcon({ className: "wind-marker", html: '<div style="transform:translate(-50%,-50%)">' + labelHtml + '</div>', iconSize: [0, 0] }),
-        zIndexOffset: 480
-      }).addTo(lsrGroup);
-      lsrRenderedCount++;
-    }
-    if (!map.hasLayer(airspaceGroup) && map.hasLayer(lsrGroup)) map.removeLayer(lsrGroup);
-    updateDabsBanner();
-    updateActiveBadge();
-  }
-  window.__applyDabsData = applyDabsData;
-  window.__getActiveLsrStats = () => ({
-    rendered: lsrRenderedCount,
-    lsrGroupLayers: lsrGroup.getLayers().length,
-    codes: [...activeLsrCodesToday()],
-    embeddedActive: AIRSPACES.filter((a) => (a.kind === "lsr" || a.kind === "lsd") && a.dabs && isLsrActiveToday(a)).map((a) => a.code || a.id)
-  });
+          '<span class="pop-k">Zeitfenster</span><span class="pop-v" style="color:#fca5a5;font-weight:800">' + times + '</span>' +
+          (band ? '<span class="pop-k">Höhenband</span><span class="pop-v">' + band + '</span>' : '') +
+          (note ? '<span class="pop-k">DABS-Text</span><span class="pop-v">' + note + '</span>' : '') +
+        '</div>';
 
-  function updateActiveBadge() {
-    let n = lsrRenderedCount;
-    for (const a of AIRSPACES) {
-      if (a.kind === "ctr" || a.kind === "tma" || a.kind === "fiz" || a.kind === "rmz") {
-        if (scheduleClass(a) === "mil" && airspaceStatus(a) === "active") n++;
+      // Match SHV AIRSPACES polygon first
+      const matched = AIRSPACES.filter((a) => lsrMatches(a, cleanCode));
+      if (matched.length) {
+        for (const a of matched) {
+          if (!a.polys || !a.polys.length) continue;
+          const rings = toGeoPolygonCoords(a.polys);
+          if (!rings.length) continue;
+          polyFeatures.push({ type: "Feature", geometry: { type: "Polygon", coordinates: rings }, properties: { code: cleanCode, popupHtml } });
+          if (a.labelAt && a.labelAt.length === 2) {
+            lblFeatures.push({
+              type: "Feature",
+              geometry: { type: "Point", coordinates: [a.labelAt[1], a.labelAt[0]] },
+              properties: { labelText: cleanCode + " ● AKTIV (DABS)\n" + (band || a.band || times) }
+            });
+          }
+          lsrRenderedCount++;
+        }
+      } else {
+        // Fallback: parse coordinates/circle from DABS text note
+        const circ = parseDabsNoteCircle(note);
+        if (circ) {
+          const ring = makeCircleRingLonLat(circ.lat, circ.lon, circ.radiusM || 3000, 48);
+          polyFeatures.push({ type: "Feature", geometry: { type: "Polygon", coordinates: [ring] }, properties: { code: cleanCode, popupHtml } });
+          lblFeatures.push({
+            type: "Feature",
+            geometry: { type: "Point", coordinates: [circ.lon, circ.lat] },
+            properties: { labelText: cleanCode + " ● AKTIV (DABS)\n" + (band || times) }
+          });
+          lsrRenderedCount++;
+        }
       }
     }
-    const badge = document.getElementById("asActiveBadge");
-    badge.textContent = String(n);
-    badge.classList.toggle("all-clear", n === 0);
+
+    setGeoSource("lsr-active", { type: "FeatureCollection", features: polyFeatures });
+    setGeoSource("lsr-labels", { type: "FeatureCollection", features: lblFeatures });
+    updateActiveBadge();
   }
 
+  function updateActiveBadge() {
+    const b = document.getElementById("asActiveBadge");
+    if (!b) return;
+    let cnt = lsrRenderedCount;
+    for (const a of AIRSPACES) {
+      if (a.hx && airspaceStatus(a)) cnt++;
+    }
+    b.textContent = String(cnt);
+  }
   function fmtDabsStand(data) {
     const d = data && data.generatedAt ? new Date(data.generatedAt) : null;
     if (!d || isNaN(d.getTime())) return data && data.date ? data.date : "—";
@@ -4942,469 +4750,121 @@
   });
 
   // ===== v2.4 Minimalist UX (v3.1.0 freeze-proof zoom buttons) =====
-  (function () {
-    const zi = document.getElementById("btnZoomIn"), zo = document.getElementById("btnZoomOut");
-    const bindZoom = (el, d) => {
-      let last = 0;
-      const go = (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        const t = Date.now();
-        if (t - last < 90) return;
-        last = t;
-        userZoomed = true;
-        map._animatingZoom = false;
-        map.stop();
-        const curZ = Math.round(map.getZoom());
-        const nextZ = Math.max(7, Math.min(18, curZ + d));
-        if (nextZ !== curZ) map.setZoom(nextZ, { animate: false });
-      };
-      el.addEventListener("pointerdown", go);
-      el.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); });
-    };
-    bindZoom(zi, 1); bindZoom(zo, -1);
-    L.DomEvent.disableClickPropagation(zi.parentNode);
-    L.DomEvent.disableScrollPropagation(zi.parentNode);
-    L.DomEvent.disableClickPropagation(document.getElementById("hudFlight"));
 
-    const pairs = [["altVal", "altVal2"], ["hdgDeg", "hdgDeg2"], ["hdgCard", "hdgCard2"], ["gpsPill", "gpsPill2"]];
-    const sync = () => {
-      for (const [a, b] of pairs) {
-        const ea = document.getElementById(a), eb = document.getElementById(b);
-        if (!ea || !eb) continue;
-        if (eb.textContent !== ea.textContent) eb.textContent = ea.textContent;
-        if (a === "gpsPill" && eb.className !== ea.className) eb.className = ea.className;
+  // ===== v5.0.0 BIG ZOOM BUTTONS + SMART HUD + NATIVE GPU ROTATION + BUTTERY SNAP-BACK =====
+  (function initZoomAndHudV500() {
+    const zIn = document.getElementById("btnZoomIn");
+    const zOut = document.getElementById("btnZoomOut");
+    if (zIn) zIn.onclick = () => map.easeTo({ zoom: Math.min(18.5, map.getZoom() + 1), duration: 220 });
+    if (zOut) zOut.onclick = () => map.easeTo({ zoom: Math.max(5, map.getZoom() - 1), duration: 220 });
+
+    const btnCenter2 = document.getElementById("btnCenter2");
+    if (btnCenter2) btnCenter2.onclick = () => {
+      startCompass();
+      if (lastOwnPos) {
+        snapToInFlight();
+      } else {
+        startGps();
       }
-      const sp = document.getElementById("spdVal"), sp2 = document.getElementById("spdVal2");
-      const v = sp.textContent.replace(/\s*km\/h/, "").trim() || "—";
-      if (sp2.textContent !== v) sp2.textContent = v;
-      const ar = document.getElementById("hdgArrow"), ar2 = document.getElementById("hdgArrow2");
-      if (ar.style.transform !== ar2.style.transform) ar2.style.transform = ar.style.transform;
-      const bd = document.getElementById("asActiveBadge"), bd2 = document.getElementById("asActiveBadge2");
-      if (bd && bd2 && bd2.textContent !== bd.textContent) bd2.textContent = bd.textContent;
-      const asPillBtn = document.getElementById("btnAirspacePill");
-      if (asPillBtn && bd) asPillBtn.classList.toggle("clear", bd.classList.contains("all-clear"));
     };
-    setInterval(() => { if (!document.hidden) sync(); }, 500); sync();
+    const btnMenu2 = document.getElementById("btnMenu2");
+    if (btnMenu2) btnMenu2.onclick = () => openSheet(menuSheet);
+    const kursCell2 = document.getElementById("kursCell2");
+    if (kursCell2) kursCell2.onclick = () => startCompass();
 
-    const clock = () => {
-      document.getElementById("clockVal").textContent = new Date().toLocaleTimeString("de-CH", { timeZone: "Europe/Zurich", hour: "2-digit", minute: "2-digit" });
-    };
-    clock(); setInterval(() => { if (!document.hidden) clock(); }, 15000);
-
-    // v3.1.0: kursCell2 click handled exclusively by rotation engine cycleRotMode (no duplicate toast conflict)
-    const btnAsPill = document.getElementById("btnAirspacePill");
-    if (btnAsPill) btnAsPill.onclick = () => document.getElementById("btnAirspaceSheet")?.click();
-    document.getElementById("btnMenu2").onclick = () => document.getElementById("btnMenuSheet")?.click();
-
-    map.getContainer().addEventListener("wheel", () => { userZoomed = true; }, { passive: true });
-    let touches = 0;
-    map.getContainer().addEventListener("touchstart", (e) => { if (e.touches.length >= 2) touches = 2; }, { passive: true });
-    map.on("zoomend", () => { if (touches >= 2) { userZoomed = true; touches = 0; } });
-
-    // v3.0.5: btnCenter2 handled exclusively by window.__snapToInFlight (no duplicate conflict!)
-    const btnGpsStopEl = document.getElementById("btnGpsStop");
-    if (btnGpsStopEl) btnGpsStopEl.onclick = () => {
-      if (gpsWatchId != null) { stopGps(); showToast("GPS gestoppt"); }
-      else if (demoTimer != null) { stopDemoFlight(); showToast("Demo-Flug gestoppt"); }
-      else showToast("GPS ist aus");
-    };
-  })();
-
-  // ===== v3.2.0 SMART BOTTOM HUD: NEAREST LIVE WIND + 1-TAP SAT/BAZL TOGGLE =====
-  (function initSmartHudV243() {
-    const btnQuickMap = document.getElementById("btnQuickMap");
-    if (btnQuickMap) {
-      btnQuickMap.addEventListener("click", () => {
-        const nextKey = currentBase === "topo" ? "sat" : "topo";
-        setBaseMap(nextKey);
-        showToast(nextKey === "topo" ? "🗺️ Topo-Karte (CH + Welt)" : "🛰️ Satellit (CH + Welt)");
-      });
+    // Clock
+    function tickClock() {
+      const el = document.getElementById("clockVal");
+      if (el) el.textContent = fmtTimeZurich(new Date());
     }
+    tickClock();
+    setInterval(tickClock, 15000);
+
+    // Nearest Live Wind HUD
     function degToCard(d) {
       if (d == null || isNaN(d)) return "";
       const dirs = ["N","NO","O","SO","S","SW","W","NW"];
-      return dirs[Math.round(((d % 360) + 360) % 360 / 45) % 8];
+      return dirs[Math.round((((d % 360) + 360) % 360) / 45) % 8];
     }
     function updateNearestWindHud() {
-      const valEl = document.getElementById("windVal2");
-      const unitEl = document.getElementById("windUnit2");
-      const stnEl = document.getElementById("windStn2");
-      if (!valEl || !stnEl) return;
       try {
-        const list = (Array.isArray(allWindStations) && allWindStations.length) ? allWindStations : [];
-        if (!list.length) return;
-        const c = (typeof map !== "undefined" && map) ? map.getCenter() : { lat: 46.695, lng: 7.886 };
+        const valEl = document.getElementById("windVal2");
+        const unitEl = document.getElementById("windUnit2");
+        const stnEl = document.getElementById("windStn2");
+        if (!valEl || !unitEl || !stnEl || !allWindStations.length) return;
+        const c = lastOwnPos ? { lat: lastOwnPos[0], lng: lastOwnPos[1] } : map.getCenter();
         let best = null, bestD = 1e9;
-        for (const st of list) {
-          const lat = st.lat ?? st.latitude, lon = st.lon ?? st.lng ?? st.longitude;
-          const spd = st.wind ?? st.speed ?? st.windSpeed ?? st.kmh ?? st.ff;
-          if (lat == null || lon == null || spd == null || isNaN(spd)) continue;
-          const d = Math.hypot(lat - c.lat, (lon - c.lng) * 0.69);
+        for (const st of allWindStations) {
+          if (st.lat == null || st.lon == null || st.wind == null || isNaN(st.wind)) continue;
+          const d = Math.hypot(st.lat - c.lat, (st.lon - c.lng) * 0.69);
           if (d < bestD) {
-            const g = st.gust != null && isFinite(st.gust) ? Math.round(st.gust) : null;
+            const g = (st.gust != null && isFinite(st.gust)) ? Math.round(st.gust) : null;
             bestD = d;
-            best = { name: st.name || st.station || st.id || "Wind", spd: Math.round(spd), gust: g, dir: st.dir ?? st.windDir ?? st.dd };
+            best = { name: st.name || st.id || "Wind", spd: Math.round(st.wind), gust: g, dir: st.dir };
           }
         }
         if (best) {
           const card = degToCard(best.dir);
           const showGust = best.gust != null && best.gust > best.spd + 2;
-          valEl.textContent = showGust ? `${best.spd}/${best.gust}` : `${best.spd}`;
-          unitEl.textContent = card ? ` ${card}` : "km/h";
-          stnEl.textContent = best.name.replace(/\s*\(.*\)/, "").slice(0, 10);
+          valEl.textContent = showGust ? (best.spd + "/" + best.gust) : String(best.spd);
+          unitEl.textContent = card ? (" " + card) : "km/h";
+          stnEl.textContent = best.name.replace(/\s*\(.*\)/, "").slice(0, 12);
         }
-      } catch (_) {}
+      } catch {}
     }
     window.__updateNearestWindHud = updateNearestWindHud;
     window.__getWindRefreshMs = () => WIND_REFRESH_MS;
     window.__getWindStations = () => allWindStations;
+    map.on("moveend", updateNearestWindHud);
     setInterval(() => { if (!document.hidden) updateNearestWindHud(); }, 6000);
-    setTimeout(updateNearestWindHud, 1800);
-  })();
+    setTimeout(updateNearestWindHud, 1200);
 
-
-  // ===== v2.5 HEADING-UP / TRACK-UP ROTATION ENGINE + 2-FINGER MANUAL ROTATE =====
-  (function initHeadingUpV25() {
-    let rotMode = "course"; // "course" (Flugrichtung oben) | "north" (Nord oben) | "manual" (2-Finger)
-    let curBearing = 0;
-    let targetBearing = 0;
-    let isInternalRot = false;
-    let rafId = null;
-
-    const btnRot = document.getElementById("btnRotMode");
+    // Native 60fps GPU Heading-Up / North-Up Rotation Engine
+    let rotMode = "north"; // "north" | "course" | "manual"
+    const rotBtn = document.getElementById("btnRotMode");
     const rotNeedle = document.getElementById("rotNeedle");
     const rotLabel = document.getElementById("rotLabel");
 
-    function normDeg(a) { return ((a % 360) + 360) % 360; }
-    function shortestDelta(from, to) {
-      let d = normDeg(to) - normDeg(from);
-      if (d > 180) d -= 360;
-      if (d < -180) d += 360;
-      return d;
-    }
-
     function updateRotUI() {
-      if (!btnRot) return;
-      btnRot.classList.toggle("mode-course", rotMode === "course");
-      btnRot.classList.toggle("mode-manual", rotMode === "manual");
+      const b = map.getBearing() || 0;
+      if (rotNeedle) rotNeedle.style.transform = "rotate(" + (-b) + "deg)";
       if (rotLabel) {
-        rotLabel.textContent = rotMode === "course" ? "KURS ↑" : (rotMode === "north" ? "NORD ↑" : "FREI ↻");
-      }
-      if (rotNeedle) {
-        rotNeedle.style.transform = `rotate(${Math.round(curBearing)}deg)`;
-      }
-    }
-
-    window.__syncGliderTransform = function(h) {
-      if (typeof gliderMarker === "undefined" || !gliderMarker) return;
-      const el = gliderMarker.getElement();
-      if (!el) return;
-      const wrap = el.querySelector(".glider-wrap") || el.querySelector("svg");
-      if (!wrap) return;
-      // leaflet-rotate counter-rotates markers so 0deg on .glider-wrap is ALWAYS screen-UP!
-      // In KURS ↑ mode: screen-UP IS your exact flight/phone direction -> 0deg!
-      // In NORD ↑ mode: map is North-up -> arrow points to heading h!
-      // In FREI ↻ mode: map is rotated by curBearing -> arrow points to h + curBearing!
-      const deg = rotMode === "course" ? 0 : (rotMode === "north" ? normDeg(h) : normDeg(h + curBearing));
-      wrap.style.transform = `rotate(${deg.toFixed(1)}deg)`;
-    };
-    function applyBearing(b) {
-      if (typeof map.setBearing !== "function") return;
-      isInternalRot = true;
-      try {
-        curBearing = normDeg(b);
-        map.setBearing(curBearing);
-        if (typeof lastHeading === "number" && isFinite(lastHeading)) window.__syncGliderTransform(lastHeading);
-        if (rotNeedle) rotNeedle.style.transform = `rotate(${Math.round(curBearing)}deg)`;
-      } catch (_) {
-      } finally {
-        isInternalRot = false;
+        if (rotMode === "course") rotLabel.textContent = "KURS ↑";
+        else if (rotMode === "north") rotLabel.textContent = "NORD ↑";
+        else rotLabel.textContent = Math.round(((b % 360) + 360) % 360) + "°";
       }
     }
-
-    let lastRotFrameAt = 0;
-    let rafScheduledAt = 0;
-    function tickSmooth(ts) {
-      rafId = null; // ALWAYS clear first so an error or iOS suspend can NEVER freeze the loop!
-      rafScheduledAt = 0;
-      if (rotMode === "manual") return;
-      // Pause rotation politely during active drag/zoom gesture — resume automatically when gesture ends!
-      if (isUserDragging || isUserZooming || map._animatingZoom) return;
-      if (ts && (ts - lastRotFrameAt) < 32) {
-        rafScheduledAt = Date.now();
-        rafId = requestAnimationFrame(tickSmooth);
-        return;
+    map.on("rotate", () => {
+      if (rotMode === "north" && Math.abs(map.getBearing()) > 2) rotMode = "manual";
+      updateRotUI();
+    });
+    if (rotBtn) rotBtn.onclick = () => {
+      if (rotMode === "north") {
+        rotMode = "course";
+        startCompass();
+        const h = (typeof lastHeading === "number" && isFinite(lastHeading)) ? lastHeading : (typeof compassHeading === "number" ? compassHeading : 0);
+        map.easeTo({ bearing: h, duration: 250 });
+        showToast("Karte: Flugrichtung oben (60 fps GPU)");
+      } else {
+        rotMode = "north";
+        map.easeTo({ bearing: 0, duration: 250 });
+        showToast("Karte: Nord oben");
       }
-      lastRotFrameAt = ts || performance.now();
-      const diff = shortestDelta(curBearing, targetBearing);
-      if (Math.abs(diff) < 0.8) {
-        if (Math.abs(diff) >= 0.25) applyBearing(targetBearing);
-        return;
-      }
-      applyBearing(curBearing + diff * 0.45);
-      rafScheduledAt = Date.now();
-      rafId = requestAnimationFrame(tickSmooth);
-    }
-
-    function setTargetBearing(b) {
-      targetBearing = normDeg(b);
-      if (isUserDragging || isUserZooming || map._animatingZoom) return;
-      if (!rafId) {
-        rafScheduledAt = Date.now();
-        rafId = requestAnimationFrame(tickSmooth);
-      }
-    }
-
-    window.__setHeadingUp = function(headingDeg) {
-      if (rotMode !== "course" || headingDeg == null || isNaN(headingDeg)) return;
-      setTargetBearing(360 - headingDeg);
-    };
-    window.__kickRot = function() {
-      if (rotMode === "course" && typeof lastHeading === "number" && isFinite(lastHeading)) {
-        setTargetBearing(360 - lastHeading);
-      } else if (rotMode === "north") {
-        setTargetBearing(0);
-      }
-    };
-    function syncTouchRotate() {
-      if (map.touchRotate) {
-        if (rotMode === "manual") map.touchRotate.enable();
-        else map.touchRotate.disable();
-      }
-    }
-    window.__resetRotLoop = function() {
-      if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
-      rafScheduledAt = 0;
-      prevFed = null;
-      if (typeof map.getBearing === "function") curBearing = normDeg(map.getBearing());
-    };
-    if (btnRot) {
-      L.DomEvent.disableClickPropagation(btnRot);
-      L.DomEvent.disableScrollPropagation(btnRot);
-    }
-    window.__setRotMode = function(m, immediate) {
-      if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
-      rafScheduledAt = 0;
-      rotMode = m;
-      prevFed = null;
-      if (typeof map.getBearing === "function") curBearing = normDeg(map.getBearing());
-      syncTouchRotate();
-      if (m === "north") {
-        targetBearing = 0;
-        if (immediate) applyBearing(0);
-        else setTargetBearing(0);
-      } else if (m === "course" && typeof lastHeading === "number" && isFinite(lastHeading)) {
-        const wantB = normDeg(360 - lastHeading);
-        targetBearing = wantB;
-        if (immediate) applyBearing(wantB);
-        else setTargetBearing(wantB);
-      }
-      if (typeof lastHeading === "number" && isFinite(lastHeading)) window.__syncGliderTransform(lastHeading);
       updateRotUI();
     };
-    syncTouchRotate();
-    window.__getBearing = () => (typeof map.getBearing === "function" ? map.getBearing() : -1);
-    window.__getRotMode = () => rotMode;
-
-    map.on("zoomend", () => {
-      if (rotMode === "course" && typeof lastHeading === "number" && isFinite(lastHeading)) {
-        applyBearing(360 - lastHeading);
-      } else if (rotMode === "north") {
-        applyBearing(0);
+    window.__applyHeadingRotation = (hdg) => {
+      if (rotMode === "course" && typeof hdg === "number" && isFinite(hdg)) {
+        map.easeTo({ bearing: hdg, duration: 250 });
       }
-    });
-
-    map.on("rotate", () => {
-      if (isInternalRot || rotMode !== "manual") return;
-      if (typeof map.getBearing === "function") curBearing = normDeg(map.getBearing());
-      if (rotNeedle) rotNeedle.style.transform = `rotate(${Math.round(curBearing)}deg)`;
-      if (typeof lastHeading === "number" && isFinite(lastHeading)) window.__syncGliderTransform(lastHeading);
-    });
-
-    let prevFed = null;
-    setInterval(() => {
-      if (document.hidden) return;
-      if (rotMode === "course" && typeof lastHeading === "number" && isFinite(lastHeading)) {
-        if (prevFed === null || Math.abs(shortestDelta(prevFed, lastHeading)) >= 1.0) {
-          prevFed = lastHeading;
-          window.__setHeadingUp(lastHeading);
-        }
-      }
-    }, 180);
-
-    function cycleRotMode() {
-      if (typeof startCompass === "function") { try { startCompass(); } catch (_) {} }
-      if (rotMode === "course") {
-        window.__setRotMode("north");
-        if (typeof showToast === "function") showToast("🧭 Nord oben");
-      } else if (rotMode === "north") {
-        window.__setRotMode("manual");
-        if (typeof showToast === "function") showToast("↻ Frei drehen (2 Finger)");
-      } else {
-        window.__setRotMode("course");
-        if (typeof showToast === "function") showToast("🧭 Karte dreht 1:1 in Flugrichtung");
-      }
-    }
-    if (btnRot) btnRot.addEventListener("click", cycleRotMode);
-    const kursCell = document.getElementById("kursCell2");
-    if (kursCell) kursCell.addEventListener("click", cycleRotMode);
-
-    const btnC2 = document.getElementById("btnCenter2");
-    if (btnC2) btnC2.addEventListener("click", () => {
-      if (typeof window.__snapToInFlight === "function") {
-        window.__snapToInFlight();
-      }
-    });
-
+    };
     updateRotUI();
 
-    // ===== v3.1.0: iOS APP-SWITCH / PHONE-CALL INSTANT RESUME =====
-    let lastResumeAt = 0;
-    function pullFreshGpsFix() {
-      if (gpsWatchId == null || !("geolocation" in navigator)) return;
-      navigator.geolocation.getCurrentPosition(
-        (pos) => {
-          lastGpsFixAt = Date.now();
-          const c = pos.coords;
-          const altM = c.altitude != null && isFinite(c.altitude) ? c.altitude : null;
-          const spdKmh = c.speed != null && isFinite(c.speed) && c.speed >= 0 ? c.speed * 3.6 : null;
-          const gpsHdgOk = c.heading != null && isFinite(c.heading) && c.heading >= 0;
-          let hdg;
-          if (spdKmh != null && spdKmh >= 8 && gpsHdgOk) {
-            gpsMoving = true;
-            hdg = c.heading;
-          } else {
-            gpsMoving = false;
-            hdg = compassHeading != null ? compassHeading : (gpsHdgOk ? c.heading : lastHeading);
-          }
-          if (hdg != null && isFinite(hdg)) lastHeading = hdg;
-          const acc = c.accuracy ? "±" + Math.round(c.accuracy) + "m" : "LIVE";
-          updateHud(altM, hdg, spdKmh, "live", acc);
-          updateGliderOnMap(c.latitude, c.longitude, hdg, c.accuracy);
-          if (rotMode === "course" && isFinite(lastHeading)) setTargetBearing(360 - lastHeading);
-        },
-        () => {},
-        { enableHighAccuracy: true, maximumAge: 0, timeout: 10000 }
-      );
-    }
-
-    function resumeAfterAppSwitch() {
-      if (document.hidden) return;
-      const now = Date.now();
-      if (now - lastResumeAt < 600) return;
-      lastResumeAt = now;
-      try {
-        isUserDragging = false;
-        isUserZooming = false;
-        map._animatingZoom = false;
-        if (map._mapPane) map._mapPane.classList.remove("leaflet-zoom-anim");
-        if (typeof window.__resetRotLoop === "function") window.__resetRotLoop();
-        map.invalidateSize({ animate: false });
-        if (sharedCanvasRenderer && sharedCanvasRenderer._map) {
-          try { sharedCanvasRenderer._update(); } catch (_) {}
-        }
-        // Re-attach compass listeners (iOS Safari sometimes drops them after app switch)
-        if (compassStarted && window.DeviceOrientationEvent) {
-          window.removeEventListener("deviceorientation", onDeviceCompass, true);
-          window.removeEventListener("deviceorientationabsolute", onDeviceCompass, true);
-          window.addEventListener("deviceorientation", onDeviceCompass, true);
-          window.addEventListener("deviceorientationabsolute", onDeviceCompass, true);
-        }
-        // Restart GPS watch if stale & immediately pull fresh fix so track jumps forward!
-        if (gpsWatchId != null) {
-          if (now - lastGpsFixAt > 8000) startGps(true);
-          pullFreshGpsFix();
-        }
-        window.__kickRot();
-        if (typeof requestWakeLock === "function") { try { requestWakeLock(); } catch (_) {} }
-      } catch (_) {}
-    }
-    document.addEventListener("visibilitychange", () => { if (!document.hidden) resumeAfterAppSwitch(); });
-    window.addEventListener("pageshow", resumeAfterAppSwitch);
-    window.addEventListener("focus", resumeAfterAppSwitch);
-
-    // ===== v3.1.0: AUTOMATIC SELF-HEALING WATCHDOG (2s interval, <0.1ms CPU) =====
-    let watchdogHeals = 0;
-    window.__getWatchdogHeals = () => watchdogHeals;
-    function selfHealWatchdog() {
-      if (document.hidden) return;
-      const now = Date.now();
-      try {
-        let healed = false;
-        // 1) Stuck gesture flags (>1.8s without end event)
-        if ((isUserDragging || isUserZooming) && (now - userGestureAt > 1800)) {
-          isUserDragging = false;
-          isUserZooming = false;
-          healed = true;
-        }
-        // 2) Stuck Leaflet zoom animation flag (map._animatingZoom === true)
-        if (map._animatingZoom) {
-          map._animatingZoom = false;
-          if (map._mapPane) map._mapPane.classList.remove("leaflet-zoom-anim");
-          map.stop();
-          map.invalidateSize({ animate: false });
-          if (sharedCanvasRenderer && sharedCanvasRenderer._map) {
-            try { sharedCanvasRenderer._update(); } catch (_) {}
-          }
-          healed = true;
-        }
-        // 3) Stuck requestAnimationFrame handle (>1.5s without firing, e.g. iOS Safari throttle)
-        if (rafId && rafScheduledAt && (now - rafScheduledAt > 1500)) {
-          cancelAnimationFrame(rafId);
-          rafId = null;
-          rafScheduledAt = 0;
-          healed = true;
-        }
-        // 4) Frozen bearing vs target heading in KURS ↑ or NORD ↑ mode
-        if (!isUserDragging && !isUserZooming && !map._animatingZoom) {
-          const actualB = typeof map.getBearing === "function" ? normDeg(map.getBearing()) : curBearing;
-          curBearing = actualB;
-          if (rotMode === "course" && typeof lastHeading === "number" && isFinite(lastHeading)) {
-            const wantB = normDeg(360 - lastHeading);
-            if (!rafId && Math.abs(shortestDelta(actualB, wantB)) > 2.0) {
-              setTargetBearing(wantB);
-              healed = true;
-            }
-          } else if (rotMode === "north") {
-            if (!rafId && Math.abs(shortestDelta(actualB, 0)) > 1.0) {
-              setTargetBearing(0);
-              healed = true;
-            }
-          }
-        }
-        // 5) Stalled GPS watch (>15s without fix while GPS is active) -> auto-restart!
-        if (gpsWatchId != null && lastGpsFixAt > 0 && (now - lastGpsFixAt > 15000)) {
-          lastGpsFixAt = now;
-          startGps(true);
-          pullFreshGpsFix();
-          healed = true;
-        }
-        if (healed) watchdogHeals++;
-      } catch (_) {}
-    }
-    setInterval(selfHealWatchdog, 2000);
-
-    // ===== v3.1.0: GLOBAL CRASH SHIELD (never let a stray exception brick the cockpit) =====
-    window.addEventListener("error", () => {
-      try {
-        isUserDragging = false;
-        isUserZooming = false;
-        map._animatingZoom = false;
-        if (rafId) { cancelAnimationFrame(rafId); rafId = null; rafScheduledAt = 0; }
-      } catch (_) {}
-    });
-    window.addEventListener("unhandledrejection", () => {
-      try {
-        isUserDragging = false;
-        isUserZooming = false;
-        map._animatingZoom = false;
-      } catch (_) {}
+    // Pause auto-follow when user drags map manually
+    map.on("dragstart", () => {
+      userHasInteracted = true;
+      if (autoFollow) { autoFollow = false; syncRecenterButton(); }
     });
   })();
-
-
-
   // ===== v4.2.1 AUTOMATIC TAKEOFF/LANDING DETECTOR & OFFLINE FLIGHT LOGBOOK =====
   (function initFlightLogbookV420() {
     const LOGBOOK_KEY = "flugkarte_logbook_v1";
@@ -5967,11 +5427,9 @@
     };
 
     // ===== MAP PREVIEW FOR SAVED FLIGHT =====
+
     function clearLogbookPreview() {
-      if (logbookPreviewLayer) {
-        try { map.removeLayer(logbookPreviewLayer); } catch {}
-        logbookPreviewLayer = null;
-      }
+      setGeoSource("logbook-preview", EMPTY_FC);
       previewedFlightId = null;
     }
 
@@ -5981,36 +5439,23 @@
         return;
       }
       clearLogbookPreview();
-      const latlngs = flight.track.map((p) => [p[0], p[1]]);
-      const grp = L.layerGroup();
-      L.polyline(latlngs, {
-        renderer: sharedCanvasRenderer,
-        color: "#000000",
-        weight: 6,
-        opacity: 0.55,
-        lineCap: "round",
-        interactive: false
-      }).addTo(grp);
-      const poly = L.polyline(latlngs, {
-        renderer: sharedCanvasRenderer,
-        color: "#38bdf8",
-        weight: 3.8,
-        opacity: 0.96,
-        lineCap: "round",
-        interactive: false
-      }).addTo(grp);
-      L.circleMarker(latlngs[0], { radius: 6, color: "#fff", weight: 2, fillColor: "#22c55e", fillOpacity: 1 }).addTo(grp);
-      L.circleMarker(latlngs[latlngs.length - 1], { radius: 6, color: "#fff", weight: 2, fillColor: "#ef4444", fillOpacity: 1 }).addTo(grp);
-      grp.addTo(map);
-      logbookPreviewLayer = grp;
+      const coords = flight.track.map((p) => [p[1], p[0]]);
+      const features = [
+        { type: "Feature", geometry: { type: "LineString", coordinates: coords }, properties: {} },
+        { type: "Feature", geometry: { type: "Point", coordinates: coords[0] }, properties: { color: "#22c55e" } },
+        { type: "Feature", geometry: { type: "Point", coordinates: coords[coords.length - 1] }, properties: { color: "#ef4444" } }
+      ];
+      setGeoSource("logbook-preview", { type: "FeatureCollection", features });
       previewedFlightId = flight.id;
       closeAllSheets();
-      try {
-        map.fitBounds(poly.getBounds().pad(0.18), { animate: true, maxZoom: 15 });
-      } catch {}
+      let minLon = 180, minLat = 90, maxLon = -180, maxLat = -90;
+      for (const c of coords) {
+        if (c[0] < minLon) minLon = c[0]; if (c[0] > maxLon) maxLon = c[0];
+        if (c[1] < minLat) minLat = c[1]; if (c[1] > maxLat) maxLat = c[1];
+      }
+      try { map.fitBounds([[minLon, minLat], [maxLon, maxLat]], { padding: 56, maxZoom: 15, duration: 350 }); } catch {}
       showToast("🗺️ Flug vom " + fmtDateCH(flight.startTs) + " (" + flight.distKm.toFixed(1) + " km) auf Karte");
     }
-
     function exportFlightAsIgc(flight) {
       if (!flight || !Array.isArray(flight.track) || flight.track.length < 2) {
         showToast("Kein Track zum Exportieren vorhanden");
@@ -6433,7 +5878,7 @@
     refreshLogbookSummary();
   })();
 
-  // ===== v4.2.1 OFFLINE PWA SERVICE WORKER & STATUS =====
+  // ===== v5.0.0 OFFLINE PWA SERVICE WORKER & STATUS =====
   (function initOfflinePwaV410() {
     const badge = document.getElementById("offlineBadge");
     let swReady = false;

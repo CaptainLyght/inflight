@@ -1,7 +1,7 @@
-// InFlight / Flugkarte iPhone v4.3.0 — Offline PWA Service Worker
-const CORE_CACHE = "flugkarte-core-v430";
-const TILE_CACHE = "flugkarte-tiles-v430";
-const MAX_TILES = 1500;
+// InFlight v5.0.0 — Offline PWA Service Worker (MapLibre GL WebGL)
+const CORE_CACHE = "flugkarte-core-v500";
+const TILE_CACHE = "flugkarte-tiles-v500";
+const MAX_TILES = 1600;
 
 const PRECACHE_URLS = [
   "./",
@@ -10,12 +10,13 @@ const PRECACHE_URLS = [
   "./bazl-seile.json",
   "./dabs-today.json",
   "./landeplaetze-ch.json",
-  "https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css",
-  "https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.min.js",
-  "https://unpkg.com/leaflet-rotate@0.2.8/dist/leaflet-rotate-src.js"
+  "https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css",
+  "https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js",
+  "https://tiles.openfreemap.org/fonts/Noto%20Sans%20Bold/0-255.pbf",
+  "https://tiles.openfreemap.org/fonts/Noto%20Sans%20Regular/0-255.pbf"
 ];
 
-// Switzerland z8 overview tiles (4x3 = 12 tiny JPEGs) for instant never-black Satellit & Topo underlay
+// Switzerland z8 overview tiles (4x3 = 12 tiny JPEGs) for instant offline overview
 const CH_OVERVIEW_TILES = [];
 for (let x = 132; x <= 135; x++) {
   for (let y = 89; y <= 91; y++) {
@@ -38,7 +39,8 @@ const TILE_HOSTS = [
 
 const STATIC_CDN_HOSTS = [
   "cdn.jsdelivr.net",
-  "unpkg.com"
+  "unpkg.com",
+  "tiles.openfreemap.org"
 ];
 
 self.addEventListener("install", (event) => {
@@ -53,19 +55,16 @@ self.addEventListener("install", (event) => {
           if (res && (res.ok || res.type === "opaque")) {
             await cache.put(url, res.clone());
           }
-        } catch (err) {
-          // Non-fatal
-        }
+        } catch (err) {}
       })
     );
-    // Warm-cache Switzerland z8 overview tiles in background (non-blocking)
     caches.open(TILE_CACHE).then((tCache) => {
       Promise.allSettled(
         CH_OVERVIEW_TILES.map(async (u) => {
           try {
             const hit = await tCache.match(u);
             if (hit) return;
-            const res = await fetch(new Request(u, { mode: "no-cors" }));
+            const res = await fetch(new Request(u, { mode: "cors" }));
             if (res && (res.ok || res.type === "opaque")) await tCache.put(u, res.clone());
           } catch {}
         })
@@ -98,7 +97,6 @@ async function trimTileCache() {
       const excess = keys.length - MAX_TILES;
       let removed = 0;
       for (let i = 0; i < keys.length && removed < excess; i++) {
-        // Never evict Switzerland z8-z10 overview underlay tiles
         if (/\/3857\/(8|9|10)\//.test(keys[i].url)) continue;
         await cache.delete(keys[i]);
         removed++;
@@ -111,7 +109,6 @@ async function trimTileCache() {
 function isTileHost(host) {
   return TILE_HOSTS.some((h) => host === h || host.endsWith("." + h));
 }
-
 function isStaticCdnHost(host) {
   return STATIC_CDN_HOSTS.some((h) => host === h || host.endsWith("." + h));
 }
@@ -119,78 +116,78 @@ function isStaticCdnHost(host) {
 async function networkFirstWithCache(request, cacheName, fallbackKeys = []) {
   const cache = await caches.open(cacheName);
   try {
-    const controller = new AbortController();
-    const tid = setTimeout(() => controller.abort(), 5000);
-    const res = await fetch(request, { signal: controller.signal });
-    clearTimeout(tid);
-    if (res && (res.ok || res.type === "opaque")) {
-      cache.put(request, res.clone()).catch(() => {});
-      return res;
+    const netRes = await fetch(request);
+    if (netRes && (netRes.ok || netRes.type === "opaque")) {
+      cache.put(request, netRes.clone()).catch(() => {});
     }
-  } catch {}
-  const cached = await cache.match(request, { ignoreSearch: true });
-  if (cached) return cached;
-  for (const fk of fallbackKeys) {
-    const fb = await cache.match(fk, { ignoreSearch: true });
-    if (fb) return fb;
+    return netRes;
+  } catch (err) {
+    const hit = await cache.match(request, { ignoreSearch: true });
+    if (hit) return hit;
+    for (const k of fallbackKeys) {
+      const fb = await cache.match(k, { ignoreSearch: true });
+      if (fb) return fb;
+    }
+    throw err;
   }
-  return new Response("Offline", { status: 503, statusText: "Offline" });
 }
 
-async function cacheFirstWithNetwork(request, cacheName, isTile) {
-  const cache = await caches.open(cacheName);
-  const cached = await cache.match(request, { ignoreSearch: !isTile });
-  if (cached) return cached;
+async function cacheFirstTile(request) {
+  const cache = await caches.open(TILE_CACHE);
+  const hit = await cache.match(request);
+  if (hit) return hit;
   try {
-    const res = await fetch(request);
-    if (res && (res.ok || res.type === "opaque")) {
-      cache.put(request, res.clone()).catch(() => {});
-      if (isTile) trimTileCache();
+    const netRes = await fetch(request);
+    if (netRes && (netRes.ok || netRes.type === "opaque")) {
+      cache.put(request, netRes.clone()).then(() => trimTileCache()).catch(() => {});
     }
-    return res;
-  } catch {
-    return new Response("", { status: 504, statusText: "Offline" });
+    return netRes;
+  } catch (err) {
+    return new Response("", { status: 504, statusText: "Offline Tile Miss" });
   }
+}
+
+async function cacheFirstCore(request) {
+  const cache = await caches.open(CORE_CACHE);
+  const hit = await cache.match(request, { ignoreSearch: true });
+  if (hit) return hit;
+  const netRes = await fetch(request);
+  if (netRes && (netRes.ok || netRes.type === "opaque")) {
+    cache.put(request, netRes.clone()).catch(() => {});
+  }
+  return netRes;
 }
 
 self.addEventListener("fetch", (event) => {
   const req = event.request;
   if (req.method !== "GET") return;
-
   let url;
   try { url = new URL(req.url); } catch { return; }
 
-  const isSameOrigin = url.origin === self.location.origin;
-
-  // 1. Navigation / HTML shell & DABS JSON -> Network-first with offline cache fallback
-  if (
-    req.mode === "navigate" ||
-    (isSameOrigin && (url.pathname.endsWith("/") || url.pathname.endsWith("/index.html") || url.pathname.endsWith("/Flugkarte-iPhone.html")))
-  ) {
+  if (req.mode === "navigate") {
     event.respondWith(networkFirstWithCache(req, CORE_CACHE, ["./index.html", "./"]));
     return;
   }
-  if (isSameOrigin && url.pathname.endsWith("/dabs-today.json")) {
-    event.respondWith(networkFirstWithCache(req, CORE_CACHE, ["./dabs-today.json"]));
-    return;
-  }
-
-  // 2. Static same-origin data & CDN libraries -> Cache-first
-  if (
-    (isSameOrigin && (
-      url.pathname.endsWith("/bazl-seile.json") ||
-      url.pathname.endsWith("/landeplaetze-ch.json") ||
-      url.pathname.endsWith("/manifest.json")
-    )) ||
-    isStaticCdnHost(url.hostname)
-  ) {
-    event.respondWith(cacheFirstWithNetwork(req, CORE_CACHE, false));
-    return;
-  }
-
-  // 3. Map tiles (Swisstopo, Esri, OpenTopoMap, kk7) -> Cache-first (< 5ms) with 1500-tile cap
   if (isTileHost(url.hostname)) {
-    event.respondWith(cacheFirstWithNetwork(req, TILE_CACHE, true));
+    event.respondWith(cacheFirstTile(req));
     return;
+  }
+  if (isStaticCdnHost(url.hostname)) {
+    event.respondWith(cacheFirstCore(req));
+    return;
+  }
+  if (url.origin === self.location.origin) {
+    const p = url.pathname;
+    if (p.endsWith(".json") || p.endsWith(".html") || p.endsWith("/")) {
+      event.respondWith(networkFirstWithCache(req, CORE_CACHE, ["./index.html"]));
+      return;
+    }
+    event.respondWith(cacheFirstCore(req));
+  }
+});
+
+self.addEventListener("message", (event) => {
+  if (event.data && event.data.type === "SKIP_WAITING") {
+    self.skipWaiting();
   }
 });
