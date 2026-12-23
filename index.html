@@ -1256,9 +1256,54 @@
 
   /* ===== v4.1.0 ULTRA-MINIMALIST HUD, INLINE POLYGON AIRSPACE LABELS & MINIMAL SETTINGS ===== */
   .hf-actions {
-    grid-template-columns: 1fr 1fr 1fr !important;
-    gap: 8px !important;
+    grid-template-columns: 1fr 1fr 1fr 1fr !important;
+    gap: 6px !important;
   }
+  .hf-btn.hf-3d {
+    background: rgba(15, 23, 42, 0.05);
+    border: 1px solid rgba(15, 23, 42, 0.14);
+    color: #0f172a;
+    font-size: 13px !important;
+    font-weight: 900 !important;
+    letter-spacing: 0.02em;
+  }
+  .hf-btn.hf-3d.on {
+    background: #0284c7 !important;
+    border-color: #0369a1 !important;
+    color: #ffffff !important;
+    box-shadow: 0 2px 10px rgba(2, 132, 199, 0.45);
+  }
+  .buddies-3d-hud {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 25;
+    display: none;
+    overflow: hidden;
+  }
+  .b3d-pill {
+    position: absolute;
+    left: 0;
+    top: 0;
+    transform: translate(-50%, -135%);
+    padding: 3px 8px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 800;
+    line-height: 1.2;
+    white-space: nowrap;
+    color: #f8fafc;
+    background: rgba(9, 13, 20, 0.84);
+    border: 1.5px solid #38bdf8;
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.55);
+    backdrop-filter: blur(4px);
+    -webkit-backdrop-filter: blur(4px);
+    font-variant-numeric: tabular-nums;
+    will-change: transform;
+  }
+  .b3d-pill.b3d-hi { border-color: #22c55e; color: #dcfce7; }
+  .b3d-pill.b3d-eq { border-color: #38bdf8; color: #e0f2fe; }
+  .b3d-pill.b3d-lo { border-color: #f59e0b; color: #fef3c7; }
   .hf-clock-pill {
     display: flex;
     align-items: center;
@@ -1797,6 +1842,7 @@
 <body>
 
 <div id="map"></div>
+<div id="buddies3dHud" class="buddies-3d-hud" aria-hidden="true"></div>
 
 <!-- TOP IN-FLIGHT HUD (v2.4: moved to bottom) -->
 <div class="hud-top" id="hudTopOld" style="display:none">
@@ -1845,7 +1891,7 @@
   <div class="sheet-handle"></div>
   <div class="sheet-head">
     <div>
-      <div class="sheet-title">🛡️ Lufträume &amp; DABS</div>
+      <div class="sheet-title">🛡️ Lufträume & DABS</div>
       <div id="dabsAutoStatus" style="font-size:12px;color:#e2e8f0;margin-top:6px;padding:7px 10px;border-radius:10px;background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.12);font-weight:700;">DABS: wird geladen…</div>
       <div id="dabsStamp" style="font-size:11px;color:#94a3b8;margin-top:2px;">Stand: noch nicht geprüft</div>
     </div>
@@ -1853,7 +1899,7 @@
   </div>
 
   <div style="font-size:11px;color:#94a3b8;margin-bottom:9px;padding:7px 10px;border-radius:10px;background:rgba(255,255,255,0.045);border:1px solid rgba(255,255,255,0.09);">
-    ℹ️ Status 100% automatisch nach Schweizer Ortszeit (Europe/Zurich) &amp; DABS – alle Grenzen bleiben zur Sicherheit rot markiert.
+    ℹ️ Status 100% automatisch nach Schweizer Ortszeit (Europe/Zurich) & DABS – alle Grenzen bleiben zur Sicherheit rot markiert.
   </div>
 
   <div class="as-search-wrap">
@@ -1902,7 +1948,7 @@
     <div class="ios-card-title"><span>📖 Mein Flugbuch</span><span id="lbAutoBadgeMini" class="card-pill">Auto-Erkennung</span></div>
     <button id="btnOpenLogbook" class="lb-entry-btn" type="button">
       <div class="lb-entry-main">
-        <span class="lb-entry-title" id="lbEntryTitle">📖 Flugbuch &amp; Schirme</span>
+        <span class="lb-entry-title" id="lbEntryTitle">📖 Flugbuch & Schirme</span>
         <span class="lb-entry-sub" id="lbEntrySub">0 Flüge · 0h 00min · 100 % lokal offline</span>
       </div>
       <span class="lb-entry-chev">›</span>
@@ -1911,7 +1957,7 @@
 
   <!-- Card 2: Thermik (kk7) & Landeplätze -->
   <div class="ios-card">
-    <div class="ios-card-title"><span>🔥 Thermik &amp; Landeplätze</span><span class="card-pill">kk7 · OSM</span></div>
+    <div class="ios-card-title"><span>🔥 Thermik & Landeplätze</span><span class="card-pill">kk7 · OSM</span></div>
     <button id="togKk7" class="kk7-toggle-btn on" type="button">
       <span>🔥 kk7 Thermik-Overlay</span>
       <span id="kk7StatePill" class="kk7-pill-state">EIN</span>
@@ -1986,7 +2032,7 @@
     <div class="ios-card-title"><span>🪂 Schirme</span><span id="lbActiveGliderBadge" class="card-pill">Aktiv: —</span></div>
     <div id="lbGliderBar" class="lb-glider-bar"></div>
     <div class="lb-glider-manage">
-      <span id="lbGliderHint">Tippe einen Schirm für getrennte Statistik &amp; neue Flüge</span>
+      <span id="lbGliderHint">Tippe einen Schirm für getrennte Statistik & neue Flüge</span>
       <div style="display:flex;gap:5px;flex:0 0 auto;">
         <button id="btnLbEditGlider" class="lb-mini-link" type="button">✏️ Umbenennen</button>
         <button id="btnLbDelGlider" class="lb-mini-link danger" type="button">🗑️</button>
@@ -2070,6 +2116,7 @@
   </div>
   <div class="hf-actions">
     <div class="hf-clock-pill" id="clockPill"><span class="in-air-dot" id="inAirDot" aria-hidden="true"></span><span id="clockVal">--:--</span></div>
+    <button id="btn3d" class="hf-btn hf-3d" type="button" title="3D-Pilotenansicht ein/aus">3D</button>
     <button id="btnCenter2" class="hf-btn hf-ico" title="GPS starten / Zentrieren">🎯</button>
     <button id="btnMenu2" class="hf-btn hf-ico" title="Einstellungen">⚙️</button>
   </div>
@@ -2738,12 +2785,14 @@
 
   // ===== BAZL CABLES (10,881 CABLES DIRECTLY ON WEBGL GPU — ZERO SHIFTING!) =====
   let bazlSeileCount = 0;
+  let rawBazlSeile = [];
   async function loadBazlVectorSeile() {
     try {
       const res = await fetch("./bazl-seile.json", { cache: "force-cache" });
       if (!res.ok) throw new Error("HTTP " + res.status);
       const data = await res.json();
       const raw = Array.isArray(data && data.seile) ? data.seile : [];
+      rawBazlSeile = raw;
       const features = new Array(raw.length);
       for (let i = 0; i < raw.length; i++) {
         const seg = raw[i];
@@ -2759,6 +2808,7 @@
       bazlSeileCount = features.length;
       setGeoSource("bazl-seile", { type: "FeatureCollection", features });
       window.__getBazlCount = () => bazlSeileCount;
+      if (window.__onBazlLoaded3d) window.__onBazlLoaded3d();
     } catch (err) {
       console.warn("BAZL Seile load failed:", err);
     }
@@ -3183,6 +3233,7 @@
 
     setGeoSource("airspaces-poly", { type: "FeatureCollection", features: polyFeatures });
     setGeoSource("airspaces-lbl", { type: "FeatureCollection", features: lblFeatures });
+    if (window.__refreshAir3d) window.__refreshAir3d();
     updateActiveBadge();
   }
 
@@ -4090,7 +4141,10 @@
       setGeoSource("gps-acc", EMPTY_FC);
     }
 
-    if (autoFollow) {
+    if (window.__is3dMode) {
+      firstCenterPending = false;
+      if (window.__kick3d) window.__kick3d();
+    } else if (autoFollow) {
       if (firstCenterPending) {
         // v5.0.5: very first fix after start -> jump straight onto the user incl. follow zoom (1 tap on 🎯)
         firstCenterPending = false;
@@ -4430,7 +4484,7 @@
       if (onChange) onChange(on);
     };
   }
-  bindGpuToggle("togCable", ["bazl-seile-casing", "bazl-seile-line"], "BAZL Kabel", (on) => { bazlEnabled = on; });
+  bindGpuToggle("togCable", ["bazl-seile-casing", "bazl-seile-line"], "BAZL Kabel", (on) => { bazlEnabled = on; if (window.__syncLayers3d) window.__syncLayers3d(); });
   bindGpuToggle("togKk7", ["kk7-layer"], "kk7 Thermik", (on) => { kk7Enabled = on; });
   bindGpuToggle("togLandings", ["landings-circle", "landings-label"], "Landeplätze", (on) => { landingsEnabled = on; });
   bindGpuToggle("togWind", ["wind-symbols"], "Live-Wind", (on) => { windEnabled = on; });
@@ -4607,6 +4661,7 @@
     setGeoSource("ogn-buddies", { type: "FeatureCollection", features: dotFeatures });
     setGeoSource("ogn-trails", { type: "FeatureCollection", features: trailFeatures });
     setOgnStatus(dotFeatures.length + " von " + buddies.size + " Buddies live · Tippen = Track");
+    if (window.__refreshBuddies3d) window.__refreshBuddies3d();
   }
 
   function parseOgnXml(xmlText) {
@@ -4663,6 +4718,7 @@
       setGeoSource("ogn-buddies", EMPTY_FC);
       setGeoSource("ogn-trails", EMPTY_FC);
       setOgnStatus("Buddies-Tracking pausiert");
+      if (window.__refreshBuddies3d) window.__refreshBuddies3d();
     }
   }
 
@@ -5024,6 +5080,7 @@
       toggleRotMode();
     };
     window.__applyHeadingRotation = (hdg) => {
+      if (window.__is3dMode) { if (window.__kick3d) window.__kick3d(); return; }
       if (rotMode === "course" && typeof hdg === "number" && isFinite(hdg) && !isUserDragging && !isUserZooming) {
         if (Math.abs(shortestAngleDiff(map.getBearing(), hdg)) >= 0.25) {
           map.setBearing(hdg);
@@ -5060,10 +5117,10 @@
 
     function escHtml(s) {
       return String(s == null ? "" : s)
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;")
-        .replace(/"/g, "&quot;");
+        .replace(/&/g, "&")
+        .replace(/</g, "<")
+        .replace(/>/g, ">")
+        .replace(/"/g, """);
     }
 
     function defaultState() {
@@ -5742,7 +5799,7 @@
       const listEl = document.getElementById("lbFlightList");
       if (listEl) {
         if (flights.length === 0) {
-          listEl.innerHTML = '<div class="lb-empty">Noch keine Flüge für diesen Schirm.<br>Start &amp; Landung werden automatisch erkannt – oder importiere eine <strong>.IGC</strong>-Datei.</div>';
+          listEl.innerHTML = '<div class="lb-empty">Noch keine Flüge für diesen Schirm.<br>Start & Landung werden automatisch erkannt – oder importiere eine <strong>.IGC</strong>-Datei.</div>';
         } else {
           listEl.innerHTML = flights.map((f) => {
             const isExp = expandedFlightId === f.id;
@@ -6049,6 +6106,869 @@
     };
 
     refreshLogbookSummary();
+  })();
+
+
+  // ===== INTEGRATED 3D PILOT VIEW + 3D BUDDIES (ZERO OVERHEAD WHEN OFF) =====
+  (function initInFlight3D() {
+    const D2R = Math.PI / 180, R2D = 180 / Math.PI;
+    const DPR3D = Math.min(window.devicePixelRatio || 1, 1.5);
+    const DEFAULT_TILT = -12;
+    const btn3d = document.getElementById("btn3d");
+    const hud3d = document.getElementById("buddies3dHud");
+
+    let is3d = false;
+    let layerAdded = false;
+    let saved2d = null;
+    let rafId = 0;
+    let lastT = 0;
+    let lastCamKey = "";
+    let lastHudMs = 0;
+    let overridePose = null; // only used by automated test hook __set3dPose
+    let lastProjMatrix = null;
+    let lastZOff = 0;
+    let lastBuddiesState = [];
+    const cur = { lat: 46.6863, lng: 7.8632, alt: 1400, hdg: 0, tilt: DEFAULT_TILT };
+
+    function destPoint(lat, lng, bearingDeg, distM) {
+      const R = 6371008.8, d = distM / R, b = bearingDeg * D2R, p1 = lat * D2R, l1 = lng * D2R;
+      const p2 = Math.asin(Math.sin(p1) * Math.cos(d) + Math.cos(p1) * Math.sin(d) * Math.cos(b));
+      const l2 = l1 + Math.atan2(Math.sin(b) * Math.sin(d) * Math.cos(p1), Math.cos(d) - Math.sin(p1) * Math.sin(p2));
+      return [p2 * R2D, ((l2 * R2D + 540) % 360) - 180];
+    }
+
+    function terrainAt3d(lat, lng) {
+      try {
+        const e = map.queryTerrainElevation([lng, lat]);
+        return (e == null || !isFinite(e)) ? null : e + (map.transform.elevation || 0);
+      } catch (_) { return null; }
+    }
+
+    function placeCamera3d(lat, lng, alt, hdg, tilt) {
+      const tr = map.transform;
+      const vpH = tr.height || window.innerHeight || 800;
+      const pitch = Math.max(30, Math.min(76, 90 + tilt));
+      const pr = pitch * D2R;
+      const sinP = Math.sin(pr), cosP = Math.cos(pr), tanP = sinP / cosP;
+
+      let hitH = null, hitE = null, prevH = 0;
+      const maxH = 12000;
+      const steps = 6;
+      for (let i = 1; i <= steps; i++) {
+        const H = (maxH * i) / steps;
+        const p = destPoint(lat, lng, hdg, H);
+        const g = terrainAt3d(p[0], p[1]);
+        if (g == null) continue;
+        if ((alt - H / tanP) - g <= 0) {
+          let lo = prevH, hi = H;
+          for (let b = 0; b < 2; b++) {
+            const mid = 0.5 * (lo + hi);
+            const pm = destPoint(lat, lng, hdg, mid);
+            const gm = terrainAt3d(pm[0], pm[1]);
+            if (gm == null) break;
+            if ((alt - mid / tanP) - gm > 0) lo = mid; else hi = mid;
+          }
+          hitH = Math.max(250, 0.5 * (lo + hi));
+          const pf = destPoint(lat, lng, hdg, hitH);
+          hitE = terrainAt3d(pf[0], pf[1]);
+          break;
+        }
+        prevH = H;
+      }
+
+      let H, E_c, D;
+      if (hitH != null && hitE != null) {
+        H = hitH; E_c = hitE; D = Math.max(250, H / sinP);
+      } else {
+        const gPilot = terrainAt3d(lat, lng);
+        const fallbackE = gPilot != null ? gPilot : Math.min(alt - 300, 600);
+        const rawH = (alt - fallbackE) * tanP;
+        H = Math.max(300, Math.min(maxH, rawH));
+        const p = destPoint(lat, lng, hdg, H);
+        const gT = terrainAt3d(p[0], p[1]);
+        E_c = gT != null ? gT : fallbackE;
+        D = Math.max(250, (alt - E_c) / cosP);
+        H = Math.max(250, Math.min(maxH, D * sinP));
+      }
+
+      const tgt = destPoint(lat, lng, hdg, H);
+      const ccd = (0.5 / Math.tan(tr._fov / 2)) * vpH;
+      const mpu = 40075016.686 * Math.cos(tgt[0] * D2R);
+      const zoom = Math.max(8.5, Math.min(17.5, Math.log2((ccd * mpu) / (D * tr.tileSize))));
+
+      map.jumpTo({ center: [tgt[1], tgt[0]], zoom, pitch, bearing: hdg });
+      window.__cam3d = { lat, lng, alt: Math.round(alt), zoom: +zoom.toFixed(3), pitch: +pitch.toFixed(1), H: Math.round(H), D: Math.round(D), E_c: Math.round(E_c) };
+    }
+
+    function earcutRing(ring) {
+      const pts = ring.slice(0, ring.length - 1);
+      const n = pts.length; if (n < 3) return [];
+      const lat0 = pts[0][1], kx = Math.cos(lat0 * D2R);
+      const P = pts.map((p) => [p[0] * kx, p[1]]);
+      let area = 0; for (let i = 0; i < n; i++) { const a = P[i], b = P[(i + 1) % n]; area += a[0] * b[1] - b[0] * a[1]; }
+      const idx = []; for (let i = 0; i < n; i++) idx.push(i); if (area < 0) idx.reverse();
+      const out = [];
+      const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+      const inTri = (p, a, b, c) => { const d1 = cross(a, b, p), d2 = cross(b, c, p), d3 = cross(c, a, p); return !((d1 < 0 || d2 < 0 || d3 < 0) && (d1 > 0 || d2 > 0 || d3 > 0)); };
+      let guard = 0;
+      while (idx.length > 3 && guard++ < 10000) {
+        let cut = false;
+        for (let i = 0; i < idx.length; i++) {
+          const i0 = idx[(i + idx.length - 1) % idx.length], i1 = idx[i], i2 = idx[(i + 1) % idx.length];
+          const a = P[i0], b = P[i1], c = P[i2];
+          if (cross(a, b, c) <= 0) continue;
+          let ok = true;
+          for (let j = 0; j < idx.length; j++) { const q = idx[j]; if (q === i0 || q === i1 || q === i2) continue; if (inTri(P[q], a, b, c) && cross(P[q], a, b) !== 0) { ok = false; break; } }
+          if (!ok) continue;
+          out.push(i0, i1, i2); idx.splice(i, 1); cut = true; break;
+        }
+        if (!cut) { for (let i = 1; i < idx.length - 1; i++) out.push(idx[0], idx[i], idx[i + 1]); return out; }
+      }
+      if (idx.length === 3) out.push(idx[0], idx[1], idx[2]);
+      return out;
+    }
+
+    function hexToRgb01(hex) {
+      const s = String(hex || "#38bdf8").replace("#", "");
+      const n = parseInt(s.length === 3 ? s.replace(/(.)/g, "$1$1") : s, 16) || 0x38bdf8;
+      return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
+    }
+
+    function pushRibbonSeg(out, aE, bE) {
+      out.push(
+        aE[0], aE[1], aE[2], bE[0], bE[1], bE[2], -1,
+        aE[0], aE[1], aE[2], bE[0], bE[1], bE[2],  1,
+        bE[0], bE[1], bE[2], aE[0], aE[1], aE[2], -1,
+        aE[0], aE[1], aE[2], bE[0], bE[1], bE[2], -1,
+        bE[0], bE[1], bE[2], aE[0], aE[1], aE[2], -1,
+        bE[0], bE[1], bE[2], aE[0], aE[1], aE[2],  1
+      );
+    }
+
+    function pushColorRibbonSeg(out, aE, bE, r, g, b, a) {
+      out.push(
+        aE[0], aE[1], aE[2], bE[0], bE[1], bE[2], -1, r, g, b, a,
+        aE[0], aE[1], aE[2], bE[0], bE[1], bE[2],  1, r, g, b, a,
+        bE[0], bE[1], bE[2], aE[0], aE[1], aE[2], -1, r, g, b, a,
+        aE[0], aE[1], aE[2], bE[0], bE[1], bE[2], -1, r, g, b, a,
+        bE[0], bE[1], bE[2], aE[0], aE[1], aE[2], -1, r, g, b, a,
+        bE[0], bE[1], bE[2], aE[0], aE[1], aE[2],  1, r, g, b, a
+      );
+    }
+
+    function pushDiamond(out, m, r, g, b, a) {
+      const pts = [[0, 1], [1, 0], [0, -1], [-1, 0]];
+      for (let i = 0; i < 4; i++) {
+        const p1 = pts[i], p2 = pts[(i + 1) % 4];
+        out.push(
+          m[0], m[1], m[2], 0, 0, r, g, b, a,
+          m[0], m[1], m[2], p1[0], p1[1], r, g, b, a,
+          m[0], m[1], m[2], p2[0], p2[1], r, g, b, a
+        );
+      }
+    }
+
+    function parseMetersStr(txt) {
+      if (!txt) return null;
+      const s = String(txt).toUpperCase().trim();
+      if (/^(GND|SFC|0\b)/.test(s)) return 0;
+      let m = s.match(/FL\s*(\d+)/); if (m) return Math.round(+m[1] * 100 * 0.3048);
+      m = s.match(/(\d[\d' ]*)\s*M/); if (m) return +m[1].replace(/[' ]/g, "");
+      m = s.match(/(\d[\d' ]*)\s*FT/); if (m) return Math.round(+m[1].replace(/[' ]/g, "") * 0.3048);
+      return null;
+    }
+
+    function nearPilot(rings, P, km) {
+      if (!P) return true;
+      const kx = Math.cos(P[1] * D2R);
+      for (const r of rings) {
+        for (const q of r) if (Math.hypot((q[0] - P[0]) * kx, q[1] - P[1]) * 111.32 < km) return true;
+        let c = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) { const xi = r[i][0], yi = r[i][1], xj = r[j][0], yj = r[j][1]; if (((yi > P[1]) !== (yj > P[1])) && (P[0] < (xj - xi) * (P[1] - yi) / (yj - yi) + xi)) c = !c; }
+        if (c) return true;
+      }
+      return false;
+    }
+
+    function getActiveBuddiesList() {
+      const buddies = loadBuddiesMap();
+      if (!ognEnabled || !buddies.size || !Array.isArray(lastOgnTargets)) return [];
+      const out = [];
+      for (const t of lastOgnTargets) {
+        const id = String(t.id || "").toUpperCase();
+        const cn = String(t.cn || "").toUpperCase();
+        const matchedKey = buddies.has(id) ? id : (buddies.has(cn) ? cn : null);
+        if (!matchedKey) continue;
+        if (typeof t.lat !== "number" || typeof t.lon !== "number" || !isFinite(t.lat) || !isFinite(t.lon)) continue;
+        const friendlyName = buddies.get(matchedKey) || t.cn || id;
+        const altM = (t.altM != null && isFinite(t.altM)) ? Number(t.altM) : (terrainAt3d(t.lat, t.lon) ?? cur.alt);
+        out.push({ id: matchedKey, name: friendlyName, lat: t.lat, lon: t.lon, altM });
+      }
+      return out;
+    }
+
+    const scene3dLayer = {
+      id: "scene3d", type: "custom", renderingMode: "3d",
+      vols: [], pilot: null, pilotAlt: 1400,
+      buf: null, count: 0, lbuf: null, lcount: 0,
+      cbuf: null, ccount: 0, cAnchor: null, cNeedsDem: false, cIdleDone: false, cDrawnSpans: 0, cRebuilds: 0,
+      btbuf: null, btcount: 0,
+      bbuf: null, bcount: 0,
+
+      onAdd(m, gl) {
+        this.gl = gl;
+        const mk = (t, s) => { const sh = gl.createShader(t); gl.shaderSource(sh, s); gl.compileShader(sh); return sh; };
+
+        // Program 1: Active 3D Airspace ceiling/floor lids
+        const vsA = "attribute vec3 a_pos; attribute float a_shade; attribute float a_kind; attribute float a_lim; uniform mat4 u_matrix; uniform float u_zOff; varying float v_s; varying float v_kind; varying float v_lim; void main(){ v_s = a_shade; v_kind = a_kind; v_lim = a_lim; gl_Position = u_matrix * vec4(a_pos.x, a_pos.y, a_pos.z - u_zOff, 1.0); }";
+        const fsA = "precision mediump float; uniform vec4 u_color; uniform float u_alt; varying float v_s; varying float v_kind; varying float v_lim; void main(){ if (v_kind > 0.5 && v_kind < 1.5 && u_alt >= v_lim) discard; if (v_kind > 1.5 && u_alt <= v_lim) discard; gl_FragColor = vec4(u_color.rgb * v_s, u_color.a); }";
+        const pA = gl.createProgram();
+        gl.attachShader(pA, mk(gl.VERTEX_SHADER, vsA));
+        gl.attachShader(pA, mk(gl.FRAGMENT_SHADER, fsA));
+        gl.linkProgram(pA);
+        this.pA = pA;
+        this.aPos = gl.getAttribLocation(pA, "a_pos");
+        this.aShade = gl.getAttribLocation(pA, "a_shade");
+        this.aKind = gl.getAttribLocation(pA, "a_kind");
+        this.aLim = gl.getAttribLocation(pA, "a_lim");
+        this.uMA = gl.getUniformLocation(pA, "u_matrix");
+        this.uCA = gl.getUniformLocation(pA, "u_color");
+        this.uAlt = gl.getUniformLocation(pA, "u_alt");
+        this.uZOffA = gl.getUniformLocation(pA, "u_zOff");
+
+        // Program 2: Uniform-color screen-extruded 3D ribbons (cables + airspace edges)
+        const vsR =
+          "attribute vec3 a_pos; attribute vec3 a_other; attribute float a_side;" +
+          "uniform mat4 u_matrix; uniform vec2 u_vp; uniform float u_width; uniform float u_zOff;" +
+          "void main(){" +
+          "  vec4 cA = u_matrix * vec4(a_pos.x, a_pos.y, a_pos.z - u_zOff, 1.0);" +
+          "  vec4 cB = u_matrix * vec4(a_other.x, a_other.y, a_other.z - u_zOff, 1.0);" +
+          "  if (cB.w < 0.001) { float t = (cA.w - 0.001) / max(cA.w - cB.w, 0.0001); cB = mix(cA, cB, clamp(t, 0.0, 1.0)); }" +
+          "  vec2 nA = cA.xy / max(cA.w, 0.001);" +
+          "  vec2 nB = cB.xy / max(cB.w, 0.001);" +
+          "  vec2 d = (nB - nA) * u_vp;" +
+          "  float l = length(d);" +
+          "  vec2 perp = l > 0.0001 ? vec2(-d.y, d.x) / l : vec2(0.0, 1.0);" +
+          "  cA.xy += perp * a_side * (u_width / u_vp) * max(cA.w, 0.001);" +
+          "  gl_Position = cA;" +
+          "}";
+        const fsR = "precision mediump float; uniform vec4 u_color; void main(){ gl_FragColor = u_color; }";
+        const pR = gl.createProgram();
+        gl.attachShader(pR, mk(gl.VERTEX_SHADER, vsR));
+        gl.attachShader(pR, mk(gl.FRAGMENT_SHADER, fsR));
+        gl.linkProgram(pR);
+        this.pR = pR;
+        this.rPos = gl.getAttribLocation(pR, "a_pos");
+        this.rOther = gl.getAttribLocation(pR, "a_other");
+        this.rSide = gl.getAttribLocation(pR, "a_side");
+        this.uMR = gl.getUniformLocation(pR, "u_matrix");
+        this.uVp = gl.getUniformLocation(pR, "u_vp");
+        this.uW = gl.getUniformLocation(pR, "u_width");
+        this.uCR = gl.getUniformLocation(pR, "u_color");
+        this.uZOffR = gl.getUniformLocation(pR, "u_zOff");
+
+        // Program 3: Per-vertex colored 3D ribbons (Buddy 3D climb/sink tracks)
+        const vsRC =
+          "attribute vec3 a_pos; attribute vec3 a_other; attribute float a_side; attribute vec4 a_col;" +
+          "uniform mat4 u_matrix; uniform vec2 u_vp; uniform float u_width; uniform float u_zOff;" +
+          "varying vec4 v_col;" +
+          "void main(){" +
+          "  v_col = a_col;" +
+          "  vec4 cA = u_matrix * vec4(a_pos.x, a_pos.y, a_pos.z - u_zOff, 1.0);" +
+          "  vec4 cB = u_matrix * vec4(a_other.x, a_other.y, a_other.z - u_zOff, 1.0);" +
+          "  if (cB.w < 0.001) { float t = (cA.w - 0.001) / max(cA.w - cB.w, 0.0001); cB = mix(cA, cB, clamp(t, 0.0, 1.0)); }" +
+          "  vec2 nA = cA.xy / max(cA.w, 0.001);" +
+          "  vec2 nB = cB.xy / max(cB.w, 0.001);" +
+          "  vec2 d = (nB - nA) * u_vp;" +
+          "  float l = length(d);" +
+          "  vec2 perp = l > 0.0001 ? vec2(-d.y, d.x) / l : vec2(0.0, 1.0);" +
+          "  cA.xy += perp * a_side * (u_width / u_vp) * max(cA.w, 0.001);" +
+          "  gl_Position = cA;" +
+          "}";
+        const fsRC = "precision mediump float; varying vec4 v_col; void main(){ gl_FragColor = vec4(v_col.rgb * v_col.a, v_col.a); }";
+        const pRC = gl.createProgram();
+        gl.attachShader(pRC, mk(gl.VERTEX_SHADER, vsRC));
+        gl.attachShader(pRC, mk(gl.FRAGMENT_SHADER, fsRC));
+        gl.linkProgram(pRC);
+        this.pRC = pRC;
+        this.rcPos = gl.getAttribLocation(pRC, "a_pos");
+        this.rcOther = gl.getAttribLocation(pRC, "a_other");
+        this.rcSide = gl.getAttribLocation(pRC, "a_side");
+        this.rcCol = gl.getAttribLocation(pRC, "a_col");
+        this.uMRC = gl.getUniformLocation(pRC, "u_matrix");
+        this.uVpRC = gl.getUniformLocation(pRC, "u_vp");
+        this.uWRC = gl.getUniformLocation(pRC, "u_width");
+        this.uZOffRC = gl.getUniformLocation(pRC, "u_zOff");
+
+        // Program 4: 3D Buddy beacons/diamonds (depth-tested against 3D terrain!)
+        const vsB =
+          "attribute vec3 a_pos; attribute vec2 a_off; attribute vec4 a_col;" +
+          "uniform mat4 u_matrix; uniform vec2 u_vp; uniform float u_sz; uniform float u_zOff;" +
+          "varying vec4 v_col;" +
+          "void main(){" +
+          "  v_col = a_col;" +
+          "  vec4 c = u_matrix * vec4(a_pos.x, a_pos.y, a_pos.z - u_zOff, 1.0);" +
+          "  c.xy += a_off * (u_sz / u_vp) * max(c.w, 0.001);" +
+          "  gl_Position = c;" +
+          "}";
+        const fsB = "precision mediump float; varying vec4 v_col; void main(){ gl_FragColor = vec4(v_col.rgb * v_col.a, v_col.a); }";
+        const pB = gl.createProgram();
+        gl.attachShader(pB, mk(gl.VERTEX_SHADER, vsB));
+        gl.attachShader(pB, mk(gl.FRAGMENT_SHADER, fsB));
+        gl.linkProgram(pB);
+        this.pB = pB;
+        this.bPos = gl.getAttribLocation(pB, "a_pos");
+        this.bOff = gl.getAttribLocation(pB, "a_off");
+        this.bCol = gl.getAttribLocation(pB, "a_col");
+        this.uMB = gl.getUniformLocation(pB, "u_matrix");
+        this.uVpB = gl.getUniformLocation(pB, "u_vp");
+        this.uSzB = gl.getUniformLocation(pB, "u_sz");
+        this.uZOffB = gl.getUniformLocation(pB, "u_zOff");
+
+        this.buf = gl.createBuffer();
+        this.lbuf = gl.createBuffer();
+        this.cbuf = gl.createBuffer();
+        this.btbuf = gl.createBuffer();
+        this.bbuf = gl.createBuffer();
+        this.rebuildAirspaces();
+        this.rebuildCables(true);
+        this.rebuildBuddies();
+      },
+
+      rebuildAirspaces() {
+        const gl = this.gl; if (!gl || !is3d) return;
+        const vols = [];
+        const P = [cur.lng, cur.lat];
+        this.pilot = P;
+        for (const a of AIRSPACES) {
+          if ((a.kind === "lsr" || a.kind === "lsd") && a.dabs) continue;
+          if (!a.polys || !a.polys.length) continue;
+          const det = airspaceDetail(a);
+          if (det.status !== "active") continue;
+          const rings = toGeoPolygonCoords(a.polys);
+          if (!rings.length || !nearPilot(rings, P, 45)) continue;
+          const low = Math.max(0, Number(a.lowM) || 0);
+          const high = Math.max(low + 50, Number(a.highM) || 4000);
+          vols.push({ name: a.name, low, high, rings });
+        }
+        const lsrFc = pendingSources["lsr-active"];
+        if (lsrFc && Array.isArray(lsrFc.features)) {
+          for (const f of lsrFc.features) {
+            if (!f.geometry || f.geometry.type !== "Polygon") continue;
+            const rings = f.geometry.coordinates;
+            if (!rings || !rings.length || !nearPilot(rings, P, 45)) continue;
+            const low = parseMetersStr(f.properties && f.properties.lower) ?? 0;
+            const high = parseMetersStr(f.properties && f.properties.upper) ?? 4000;
+            vols.push({ name: (f.properties && f.properties.name) || "LS-R", low, high: Math.max(low + 50, high), rings });
+          }
+        }
+        this.vols = vols;
+
+        const data = [], lines = [];
+        const merc = (lng, lat, alt) => { const c = maplibregl.MercatorCoordinate.fromLngLat([lng, lat], alt); return [c.x, c.y, c.z]; };
+        const inside = (ring, pt) => { let c = false; for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) { const xi = ring[i][0], yi = ring[i][1], xj = ring[j][0], yj = ring[j][1]; if (((yi > pt[1]) !== (yj > pt[1])) && (pt[0] < (xj - xi) * (pt[1] - yi) / (yj - yi) + xi)) c = !c; } return c; };
+        for (const v of vols) {
+          for (const ring of v.rings) {
+            for (let i = 0; i < ring.length - 1; i++) {
+              const a = ring[i], b = ring[i + 1];
+              for (const alt of [v.low, v.high]) {
+                pushRibbonSeg(lines, merc(a[0], a[1], alt), merc(b[0], b[1], alt));
+              }
+            }
+            if (P && inside(ring, P)) continue;
+            const tris = earcutRing(ring);
+            for (const alt of [v.high, v.low]) {
+              const sh = alt === v.high ? 1.0 : 0.7; const kd = alt === v.high ? 2 : 1;
+              for (let k = 0; k < tris.length; k++) { const q = ring[tris[k]]; const c = merc(q[0], q[1], alt); data.push(c[0], c[1], c[2], sh, kd, alt); }
+            }
+          }
+        }
+        const arr = new Float32Array(data);
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.buf); gl.bufferData(gl.ARRAY_BUFFER, arr, gl.STATIC_DRAW);
+        this.count = arr.length / 6;
+        const la = new Float32Array(lines);
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.lbuf); gl.bufferData(gl.ARRAY_BUFFER, la, gl.STATIC_DRAW);
+        this.lcount = la.length / 7;
+        window.__air3d = { active: vols.length };
+      },
+
+      rebuildCables(force) {
+        const gl = this.gl; if (!gl || !is3d || !rawBazlSeile.length) return false;
+        const pLat = cur.lat, pLng = cur.lng;
+        if (!force && this.cAnchor) {
+          const dist = Math.hypot((pLng - this.cAnchor[0]) * Math.cos(pLat * D2R), pLat - this.cAnchor[1]) * 111320;
+          if (dist < 2500) return false;
+        }
+        this.cRebuilds++;
+        const prevDrawn = this.cDrawnSpans || 0;
+        const kx = Math.cos(pLat * D2R);
+        const maxKm = 10;
+        const out = [];
+        let missingDem = 0, drawn = 0;
+        const merc = (lng, lat, alt) => { const c = maplibregl.MercatorCoordinate.fromLngLat([lng, lat], alt); return [c.x, c.y, c.z]; };
+
+        for (let i = 0; i < rawBazlSeile.length; i++) {
+          const s = rawBazlSeile[i];
+          const lat1 = s[0][0], lng1 = s[0][1], lat2 = s[1][0], lng2 = s[1][1];
+          const midLat = 0.5 * (lat1 + lat2), midLng = 0.5 * (lng1 + lng2);
+          const dKm = Math.hypot((midLng - pLng) * kx, midLat - pLat) * 111.32;
+          if (dKm > maxKm) continue;
+          const z1 = terrainAt3d(lat1, lng1), z2 = terrainAt3d(lat2, lng2);
+          if (z1 == null || z2 == null) { missingDem++; continue; }
+
+          const a1 = z1 + 22, a2 = z2 + 22;
+          const spanM = Math.hypot((lng2 - lng1) * kx, lat2 - lat1) * 111320;
+          const sagMax = Math.min(spanM * 0.025, 22);
+          const minZ = Math.min(z1, z2) + 12;
+          const segs = spanM > 280 ? 4 : 2;
+          let prev = merc(lng1, lat1, a1);
+          for (let k = 1; k <= segs; k++) {
+            const t = k / segs;
+            const la = lat1 + (lat2 - lat1) * t;
+            const lo = lng1 + (lng2 - lng1) * t;
+            const sag = sagMax * 4 * t * (1 - t);
+            const z = Math.max(minZ, a1 + (a2 - a1) * t - sag);
+            const pt = merc(lo, la, z);
+            pushRibbonSeg(out, prev, pt);
+            prev = pt;
+          }
+          drawn++;
+        }
+        const ca = new Float32Array(out);
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.cbuf);
+        gl.bufferData(gl.ARRAY_BUFFER, ca, gl.STATIC_DRAW);
+        this.ccount = ca.length / 7;
+        this.cDrawnSpans = drawn;
+        this.cAnchor = [pLng, pLat];
+        this.cNeedsDem = missingDem > 0;
+        this.cIdleDone = false;
+        window.__cables3d = { total: rawBazlSeile.length, drawn, missingDem, rebuilds: this.cRebuilds };
+        return drawn > prevDrawn;
+      },
+
+      rebuildBuddies() {
+        const gl = this.gl; if (!gl || !is3d) return;
+        const list = getActiveBuddiesList();
+        const merc = (lng, lat, alt) => { const c = maplibregl.MercatorCoordinate.fromLngLat([lng, lat], alt); return [c.x, c.y, c.z]; };
+        const bVerts = [];
+        const tVerts = [];
+
+        for (const b of list) {
+          const m = merc(b.lon, b.lat, b.altM);
+          const diff = b.altM - cur.alt;
+          const colHex = diff >= 30 ? "#22c55e" : (diff <= -30 ? "#f59e0b" : "#38bdf8");
+          const rgb = hexToRgb01(colHex);
+          pushDiamond(bVerts, m, rgb[0], rgb[1], rgb[2], 0.98);
+
+          if (selectedBuddyTrackIds.has(b.id)) {
+            const tr = ognTrails.get(b.id);
+            if (tr && tr.length >= 2) {
+              for (let i = 1; i < tr.length; i++) {
+                const p1 = tr[i - 1], p2 = tr[i];
+                const a1 = p1.altM != null && isFinite(p1.altM) ? p1.altM : b.altM;
+                const a2 = p2.altM != null && isFinite(p2.altM) ? p2.altM : b.altM;
+                const st = buddySegmentStyle(p1, p2);
+                const sRgb = hexToRgb01(st.color);
+                pushColorRibbonSeg(tVerts, merc(p1.lon, p1.lat, a1), merc(p2.lon, p2.lat, a2), sRgb[0], sRgb[1], sRgb[2], 0.92);
+              }
+            }
+          }
+        }
+        const ba = new Float32Array(bVerts);
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.bbuf); gl.bufferData(gl.ARRAY_BUFFER, ba, gl.STATIC_DRAW);
+        this.bcount = ba.length / 9;
+
+        const ta = new Float32Array(tVerts);
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.btbuf); gl.bufferData(gl.ARRAY_BUFFER, ta, gl.STATIC_DRAW);
+        this.btcount = ta.length / 11;
+      },
+
+      render(gl, matrix) {
+        if (!is3d) return;
+        const vpW = gl.drawingBufferWidth || 1, vpH = gl.drawingBufferHeight || 1;
+        const trE = map.transform.elevation || 0;
+        const cLat = map.getCenter().lat;
+        const zOff = trE * maplibregl.MercatorCoordinate.fromLngLat([cur.lng, cLat], 1).z;
+        lastProjMatrix = Float64Array.from(matrix);
+        lastZOff = zOff;
+
+        gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+        gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(false);
+        gl.disable(gl.CULL_FACE);
+
+        // 1. Active 3D Airspaces (red ceiling/floor lids + edges)
+        if (airspaceEnabled) {
+          if (this.count) {
+            gl.useProgram(this.pA);
+            gl.uniformMatrix4fv(this.uMA, false, matrix);
+            gl.uniform1f(this.uZOffA, zOff);
+            gl.uniform4f(this.uCA, 0.937 * 0.24, 0.267 * 0.24, 0.267 * 0.24, 0.24);
+            gl.uniform1f(this.uAlt, this.pilotAlt == null ? 0 : this.pilotAlt);
+            gl.bindBuffer(gl.ARRAY_BUFFER, this.buf);
+            gl.enableVertexAttribArray(this.aPos); gl.vertexAttribPointer(this.aPos, 3, gl.FLOAT, false, 24, 0);
+            gl.enableVertexAttribArray(this.aShade); gl.vertexAttribPointer(this.aShade, 1, gl.FLOAT, false, 24, 12);
+            gl.enableVertexAttribArray(this.aKind); gl.vertexAttribPointer(this.aKind, 1, gl.FLOAT, false, 24, 16);
+            gl.enableVertexAttribArray(this.aLim); gl.vertexAttribPointer(this.aLim, 1, gl.FLOAT, false, 24, 20);
+            gl.drawArrays(gl.TRIANGLES, 0, this.count);
+          }
+          if (this.lcount) {
+            gl.useProgram(this.pR);
+            gl.uniformMatrix4fv(this.uMR, false, matrix);
+            gl.uniform1f(this.uZOffR, zOff);
+            gl.uniform2f(this.uVp, vpW, vpH);
+            gl.uniform1f(this.uW, 2.2 * DPR3D);
+            gl.uniform4f(this.uCR, 0.96 * 0.88, 0.22 * 0.88, 0.22 * 0.88, 0.88);
+            gl.bindBuffer(gl.ARRAY_BUFFER, this.lbuf);
+            gl.enableVertexAttribArray(this.rPos); gl.vertexAttribPointer(this.rPos, 3, gl.FLOAT, false, 28, 0);
+            gl.enableVertexAttribArray(this.rOther); gl.vertexAttribPointer(this.rOther, 3, gl.FLOAT, false, 28, 12);
+            gl.enableVertexAttribArray(this.rSide); gl.vertexAttribPointer(this.rSide, 1, gl.FLOAT, false, 28, 24);
+            gl.drawArrays(gl.TRIANGLES, 0, this.lcount);
+          }
+        }
+
+        // 2. Suspended 3D BAZL Cables (orange-red halo + bright yellow core)
+        if (bazlEnabled && this.ccount) {
+          gl.useProgram(this.pR);
+          gl.uniformMatrix4fv(this.uMR, false, matrix);
+          gl.uniform1f(this.uZOffR, zOff);
+          gl.uniform2f(this.uVp, vpW, vpH);
+          gl.bindBuffer(gl.ARRAY_BUFFER, this.cbuf);
+          gl.enableVertexAttribArray(this.rPos); gl.vertexAttribPointer(this.rPos, 3, gl.FLOAT, false, 28, 0);
+          gl.enableVertexAttribArray(this.rOther); gl.vertexAttribPointer(this.rOther, 3, gl.FLOAT, false, 28, 12);
+          gl.enableVertexAttribArray(this.rSide); gl.vertexAttribPointer(this.rSide, 1, gl.FLOAT, false, 28, 24);
+
+          gl.uniform1f(this.uW, 4.4 * DPR3D);
+          gl.uniform4f(this.uCR, 0.95 * 0.82, 0.20 * 0.82, 0.05 * 0.82, 0.82);
+          gl.drawArrays(gl.TRIANGLES, 0, this.ccount);
+
+          gl.uniform1f(this.uW, 2.0 * DPR3D);
+          gl.uniform4f(this.uCR, 1.0, 0.95, 0.12, 1.0);
+          gl.drawArrays(gl.TRIANGLES, 0, this.ccount);
+        }
+
+        // 3. 3D Buddy Tracks (colored by climb/glide/sink, depth-tested against mountains)
+        if (this.btcount) {
+          gl.useProgram(this.pRC);
+          gl.uniformMatrix4fv(this.uMRC, false, matrix);
+          gl.uniform1f(this.uZOffRC, zOff);
+          gl.uniform2f(this.uVpRC, vpW, vpH);
+          gl.uniform1f(this.uWRC, 3.6 * DPR3D);
+          gl.bindBuffer(gl.ARRAY_BUFFER, this.btbuf);
+          gl.enableVertexAttribArray(this.rcPos); gl.vertexAttribPointer(this.rcPos, 3, gl.FLOAT, false, 44, 0);
+          gl.enableVertexAttribArray(this.rcOther); gl.vertexAttribPointer(this.rcOther, 3, gl.FLOAT, false, 44, 12);
+          gl.enableVertexAttribArray(this.rcSide); gl.vertexAttribPointer(this.rcSide, 1, gl.FLOAT, false, 44, 24);
+          gl.enableVertexAttribArray(this.rcCol); gl.vertexAttribPointer(this.rcCol, 4, gl.FLOAT, false, 44, 28);
+          gl.drawArrays(gl.TRIANGLES, 0, this.btcount);
+        }
+
+        // 4. 3D Buddy Beacons/Diamonds (depth-tested against 3D terrain!)
+        if (this.bcount) {
+          gl.useProgram(this.pB);
+          gl.uniformMatrix4fv(this.uMB, false, matrix);
+          gl.uniform1f(this.uZOffB, zOff);
+          gl.uniform2f(this.uVpB, vpW, vpH);
+          gl.bindBuffer(gl.ARRAY_BUFFER, this.bbuf);
+          gl.enableVertexAttribArray(this.bPos); gl.vertexAttribPointer(this.bPos, 3, gl.FLOAT, false, 36, 0);
+          gl.enableVertexAttribArray(this.bOff); gl.vertexAttribPointer(this.bOff, 2, gl.FLOAT, false, 36, 12);
+          gl.enableVertexAttribArray(this.bCol); gl.vertexAttribPointer(this.bCol, 4, gl.FLOAT, false, 36, 20);
+          gl.uniform1f(this.uSzB, 16.0 * DPR3D);
+          gl.drawArrays(gl.TRIANGLES, 0, this.bcount);
+        }
+
+        gl.depthMask(true);
+      }
+    };
+
+    function isBuddyOccludedByTerrain(pLat, pLng, pAlt, bLat, bLng, bAlt) {
+      for (let i = 1; i <= 10; i++) {
+        const t = i / 11;
+        const la = pLat + (bLat - pLat) * t;
+        const lo = pLng + (bLng - pLng) * t;
+        const lineAlt = pAlt + (bAlt - pAlt) * t;
+        const g = terrainAt3d(la, lo);
+        if (g != null && g > lineAlt + 15) return true;
+      }
+      return false;
+    }
+
+    function project3dPoint(lng, lat, altM) {
+      if (!lastProjMatrix) return null;
+      const m = lastProjMatrix;
+      const c = maplibregl.MercatorCoordinate.fromLngLat([lng, lat], altM);
+      const x = c.x, y = c.y, z = c.z - lastZOff;
+      const cx = m[0] * x + m[4] * y + m[8] * z + m[12];
+      const cy = m[1] * x + m[5] * y + m[9] * z + m[13];
+      const cw = m[3] * x + m[7] * y + m[11] * z + m[15];
+      if (cw <= 0.0001) return null;
+      const ndcX = cx / cw, ndcY = cy / cw;
+      if (Math.abs(ndcX) > 1.05 || Math.abs(ndcY) > 1.05) return null;
+      const rect = map.getCanvas().getBoundingClientRect();
+      return { x: (ndcX * 0.5 + 0.5) * rect.width, y: (0.5 - ndcY * 0.5) * rect.height };
+    }
+
+    function updateBuddies3dHud(force) {
+      if (!is3d || !hud3d) return;
+      const now = performance.now();
+      if (!force && now - lastHudMs < 150) return;
+      lastHudMs = now;
+
+      const list = getActiveBuddiesList();
+      const stateOut = [];
+      if (!list.length) {
+        if (hud3d.childElementCount) hud3d.innerHTML = "";
+        lastBuddiesState = [];
+        return;
+      }
+
+      let htmlParts = "";
+      for (const b of list) {
+        const distM = distMeters([cur.lat, cur.lng], [b.lat, b.lon]);
+        if (distM > 25000) {
+          stateOut.push({ id: b.id, name: b.name, visible: false, reason: "range", distM: Math.round(distM) });
+          continue;
+        }
+        const pt = project3dPoint(b.lon, b.lat, b.altM);
+        if (!pt) {
+          stateOut.push({ id: b.id, name: b.name, visible: false, reason: "offscreen", distM: Math.round(distM) });
+          continue;
+        }
+        const occluded = isBuddyOccludedByTerrain(cur.lat, cur.lng, cur.alt, b.lat, b.lon, b.altM);
+        if (occluded) {
+          stateOut.push({ id: b.id, name: b.name, visible: false, reason: "occluded", distM: Math.round(distM), altDiff: Math.round(b.altM - cur.alt) });
+          continue;
+        }
+        const diff = Math.round(b.altM - cur.alt);
+        const diffTxt = (diff >= 0 ? "+" : "") + diff + " m";
+        const distTxt = distM >= 1000 ? (distM / 1000).toFixed(1).replace(".", ",") + " km" : Math.round(distM) + " m";
+        const cls = diff >= 30 ? "b3d-hi" : (diff <= -30 ? "b3d-lo" : "b3d-eq");
+        const px = Math.max(64, Math.min((window.innerWidth || 393) - 64, pt.x));
+        const py = Math.max(46, Math.min((window.innerHeight || 852) - 135, pt.y));
+        htmlParts += '<div class="b3d-pill ' + cls + '" style="left:' + px.toFixed(1) + 'px;top:' + py.toFixed(1) + 'px">' +
+          String(b.name || "").replace(/[&<>"']/g, (ch) => ({ "&": "&", "<": "<", ">": ">", '"': """, "'": "&#39;" }[ch])) + ' · ' + diffTxt + ' · ' + distTxt + '</div>';
+        stateOut.push({ id: b.id, name: b.name, visible: true, distM: Math.round(distM), altDiff: diff, x: Math.round(pt.x), y: Math.round(pt.y), label: b.name + " · " + diffTxt + " · " + distTxt });
+      }
+      hud3d.innerHTML = htmlParts;
+      lastBuddiesState = stateOut;
+    }
+
+    function targetPose() {
+      if (overridePose) return overridePose;
+      let lat, lng, alt, hdg;
+      if (lastOwnPos && isFinite(lastOwnPos[0]) && isFinite(lastOwnPos[1])) {
+        lat = lastOwnPos[0]; lng = lastOwnPos[1];
+        if (lastOwnAltM != null && isFinite(lastOwnAltM)) {
+          alt = lastOwnAltM;
+        } else {
+          const g = terrainAt3d(lat, lng);
+          alt = (g != null ? g : 600) + 250;
+        }
+      } else {
+        const c = saved2d ? saved2d.center : map.getCenter();
+        lat = c.lat; lng = c.lng;
+        const g = terrainAt3d(lat, lng);
+        alt = (g != null ? g : 600) + 400;
+      }
+      if (gpsMoving && lastHeading != null && isFinite(lastHeading)) hdg = lastHeading;
+      else if (compassHeading != null && isFinite(compassHeading)) hdg = compassHeading;
+      else if (lastHeading != null && isFinite(lastHeading)) hdg = lastHeading;
+      else hdg = saved2d ? saved2d.bearing : 0;
+      return { lat, lng, alt, hdg, tilt: DEFAULT_TILT };
+    }
+
+    function angDiff(a, b) { return ((b - a + 540) % 360) - 180; }
+    function angLerp(a, b, k) { return (a + angDiff(a, b) * k + 360) % 360; }
+
+    function kick3d() {
+      if (!is3d) return;
+      if (!rafId) { lastT = performance.now(); rafId = requestAnimationFrame(frame3d); }
+    }
+
+    function frame3d(now) {
+      rafId = 0;
+      if (!is3d) return;
+      const dt = Math.min(0.08, (now - lastT) / 1000); lastT = now;
+      const t = targetPose();
+      const k = 1 - Math.exp(-9 * dt);
+      cur.lat += (t.lat - cur.lat) * k;
+      cur.lng += (t.lng - cur.lng) * k;
+      cur.alt += (t.alt - cur.alt) * k;
+      cur.hdg = angLerp(cur.hdg, t.hdg, k);
+      cur.tilt += (t.tilt - cur.tilt) * k;
+
+      scene3dLayer.pilotAlt = cur.alt;
+      const camKey = cur.lat.toFixed(6) + "|" + cur.lng.toFixed(6) + "|" + cur.alt.toFixed(1) + "|" + cur.hdg.toFixed(2) + "|" + cur.tilt.toFixed(2);
+      if (camKey !== lastCamKey) {
+        lastCamKey = camKey;
+        placeCamera3d(cur.lat, cur.lng, cur.alt, cur.hdg, cur.tilt);
+        scene3dLayer.rebuildCables(false);
+        updateBuddies3dHud(false);
+      }
+
+      const settled =
+        Math.abs(t.lat - cur.lat) < 1e-6 &&
+        Math.abs(t.lng - cur.lng) < 1e-6 &&
+        Math.abs(t.alt - cur.alt) < 0.2 &&
+        Math.abs(angDiff(cur.hdg, t.hdg)) < 0.05 &&
+        Math.abs(t.tilt - cur.tilt) < 0.05;
+      if (!settled) rafId = requestAnimationFrame(frame3d);
+      else updateBuddies3dHud(true);
+    }
+
+    function syncLayersFor3d(on) {
+      setLayerVis(["bazl-seile-casing", "bazl-seile-line"], !on && bazlEnabled);
+      setLayerVis(["airspaces-fill", "airspaces-line-solid", "airspaces-labels", "lsr-fill", "lsr-line", "lsr-labels-layer"], !on && airspaceEnabled);
+      setLayerVis(["airspaces-line-dashed"], airspaceEnabled);
+      setLayerVis(["ogn-buddies-dot", "ogn-buddies-label", "ogn-trails-line"], !on);
+    }
+
+    function setMapInteractions(enabled) {
+      const fn = enabled ? "enable" : "disable";
+      try {
+        map.dragPan[fn]();
+        map.dragRotate[fn]();
+        map.scrollZoom[fn]();
+        map.touchZoomRotate[fn]();
+        map.doubleClickZoom[fn]();
+      } catch (_) {}
+    }
+
+    function enter3d() {
+      if (is3d || !mapReady) return;
+      startCompass();
+      is3d = true;
+      window.__is3dMode = true;
+      if (btn3d) btn3d.classList.add("on");
+
+      saved2d = { center: map.getCenter(), zoom: map.getZoom(), bearing: map.getBearing() };
+
+      if (!map.getSource("terrain-dem")) {
+        map.addSource("terrain-dem", {
+          type: "raster-dem",
+          tiles: ["https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png"],
+          encoding: "terrarium",
+          tileSize: 256,
+          maxzoom: 12
+        });
+      }
+      if (!layerAdded) {
+        map.addLayer(scene3dLayer);
+        layerAdded = true;
+      }
+
+      map.setMaxPitch(76);
+      map.setTerrain({ source: "terrain-dem", exaggeration: 1.0 });
+      try {
+        map.setSky({
+          "sky-color": "#2b7de9",
+          "horizon-color": "#cfe4f7",
+          "fog-color": "#dce8f4",
+          "sky-horizon-blend": 0.55,
+          "horizon-fog-blend": 0.5,
+          "fog-ground-blend": 0.72,
+          "atmosphere-blend": 0.75
+        });
+      } catch (_) {}
+
+      setMapInteractions(false);
+      syncLayersFor3d(true);
+      if (gliderEl) gliderEl.style.display = "none";
+      const rotEl = document.getElementById("btnRotMode");
+      if (rotEl) rotEl.style.display = "none";
+      const recEl = document.getElementById("btnRecenter");
+      if (recEl) recEl.style.display = "none";
+      const zi = document.getElementById("btnZoomIn");
+      if (zi && zi.parentElement) zi.parentElement.style.display = "none";
+      if (hud3d) hud3d.style.display = "block";
+
+      const t = targetPose();
+      cur.lat = t.lat; cur.lng = t.lng; cur.alt = t.alt; cur.hdg = t.hdg; cur.tilt = t.tilt;
+      lastCamKey = "";
+      scene3dLayer.pilotAlt = cur.alt;
+      placeCamera3d(cur.lat, cur.lng, cur.alt, cur.hdg, cur.tilt);
+      scene3dLayer.rebuildAirspaces();
+      scene3dLayer.rebuildCables(true);
+      scene3dLayer.rebuildBuddies();
+      map.triggerRepaint();
+      setTimeout(() => updateBuddies3dHud(true), 80);
+
+      if (gpsWatchId == null && !overridePose) {
+        try { startGps(true); } catch (_) {}
+      }
+      kick3d();
+    }
+
+    function exit3d() {
+      if (!is3d) return;
+      is3d = false;
+      window.__is3dMode = false;
+      overridePose = null;
+      if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
+      if (btn3d) btn3d.classList.remove("on");
+      if (hud3d) { hud3d.style.display = "none"; hud3d.innerHTML = ""; }
+      lastBuddiesState = [];
+
+      try { map.setTerrain(null); } catch (_) {}
+      try { map.setSky({}); } catch (_) {}
+      map.setMaxPitch(0);
+
+      syncLayersFor3d(false);
+      setMapInteractions(true);
+      if (gliderEl) gliderEl.style.display = "";
+      const rotEl = document.getElementById("btnRotMode");
+      if (rotEl) rotEl.style.display = "";
+      const recEl = document.getElementById("btnRecenter");
+      if (recEl) recEl.style.display = "";
+      const zi = document.getElementById("btnZoomIn");
+      if (zi && zi.parentElement) zi.parentElement.style.display = "";
+
+      const dst = saved2d || { center: [cur.lng, cur.lat], zoom: 13.2, bearing: 0 };
+      map.easeTo({ center: dst.center, zoom: dst.zoom, bearing: dst.bearing, pitch: 0, duration: 280, essential: true });
+      saved2d = null;
+    }
+
+    if (btn3d) {
+      btn3d.addEventListener("click", () => {
+        if (is3d) exit3d(); else enter3d();
+      });
+    }
+
+    map.on("idle", () => {
+      if (!is3d) return;
+      if (scene3dLayer.cNeedsDem && !scene3dLayer.cIdleDone && rawBazlSeile.length) {
+        const grew = scene3dLayer.rebuildCables(true);
+        scene3dLayer.cIdleDone = true;
+        if (grew) map.triggerRepaint();
+      }
+      updateBuddies3dHud(true);
+    });
+
+    window.__is3dMode = false;
+    window.__kick3d = kick3d;
+    window.__toggle3d = () => { if (is3d) exit3d(); else enter3d(); return is3d; };
+    window.__onBazlLoaded3d = () => { if (is3d) { scene3dLayer.rebuildCables(true); map.triggerRepaint(); } };
+    window.__refreshAir3d = () => { if (is3d) { scene3dLayer.rebuildAirspaces(); map.triggerRepaint(); } };
+    window.__refreshBuddies3d = () => { if (is3d) { scene3dLayer.rebuildBuddies(); map.triggerRepaint(); updateBuddies3dHud(true); } };
+    window.__syncLayers3d = () => { if (is3d) { syncLayersFor3d(true); map.triggerRepaint(); } };
+    window.__set3dPose = (lat, lng, alt, hdg, tilt) => {
+      overridePose = { lat, lng, alt, hdg, tilt: tilt != null ? tilt : DEFAULT_TILT };
+      cur.lat = lat; cur.lng = lng; cur.alt = alt; cur.hdg = hdg; cur.tilt = overridePose.tilt;
+      lastCamKey = "";
+      if (is3d) {
+        scene3dLayer.pilotAlt = alt;
+        placeCamera3d(lat, lng, alt, hdg, cur.tilt);
+        scene3dLayer.rebuildAirspaces();
+        scene3dLayer.rebuildCables(true);
+        scene3dLayer.rebuildBuddies();
+        map.triggerRepaint();
+        setTimeout(() => updateBuddies3dHud(true), 80);
+      }
+    };
+    window.__get3dState = () => ({
+      active: is3d,
+      cam: window.__cam3d || null,
+      cables3d: window.__cables3d || null,
+      air3d: window.__air3d || null,
+      buddies3d: lastBuddiesState
+    });
   })();
 
   // ===== v5.0.0 OFFLINE PWA SERVICE WORKER & STATUS =====
