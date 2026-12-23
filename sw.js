@@ -1,6 +1,6 @@
 // InFlight v5.0.5 — Offline PWA Service Worker (MapLibre GL WebGL)
-const CORE_CACHE = "flugkarte-core-v506";
-const TILE_CACHE = "flugkarte-tiles-v506";
+const CORE_CACHE = "flugkarte-core-v507";
+const TILE_CACHE = "flugkarte-tiles-v507";
 const MAX_TILES = 1600;
 
 const PRECACHE_URLS = [
@@ -34,7 +34,8 @@ const TILE_HOSTS = [
   "a.tile.opentopomap.org",
   "b.tile.opentopomap.org",
   "c.tile.opentopomap.org",
-  "thermal.kk7.ch"
+  "thermal.kk7.ch",
+  "s3.amazonaws.com"
 ];
 
 const STATIC_CDN_HOSTS = [
