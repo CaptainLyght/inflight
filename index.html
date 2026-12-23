@@ -2214,10 +2214,10 @@
       },
       "kk7-thermal": {
         type: "raster",
-        tiles: ["https://thermal.kk7.ch/tiles/skyways_all/{z}/{x}/{y}.png"],
+        tiles: ["https://thermal.kk7.ch/tiles/thermals_all_all/{z}/{x}/{y}.png"],
         tileSize: 256,
         scheme: "tms",
-        maxzoom: 14
+        maxzoom: 12
       }
     },
     layers: [
@@ -2226,7 +2226,7 @@
       { id: "ch-sat-layer", type: "raster", source: "ch-sat", layout: { visibility: "visible" }, paint: { "raster-fade-duration": 0 } },
       { id: "world-topo-layer", type: "raster", source: "world-topo", layout: { visibility: "none" }, paint: { "raster-fade-duration": 0 } },
       { id: "ch-topo-layer", type: "raster", source: "ch-topo", layout: { visibility: "none" }, paint: { "raster-fade-duration": 0 } },
-      { id: "kk7-layer", type: "raster", source: "kk7-thermal", layout: { visibility: "none" }, paint: { "raster-opacity": 0.72, "raster-fade-duration": 0 } }
+      { id: "kk7-layer", type: "raster", source: "kk7-thermal", layout: { visibility: "none" }, paint: { "raster-opacity": 0.64, "raster-fade-duration": 0 } }
     ]
   };
 
@@ -4828,8 +4828,9 @@
       el.textContent = txt;
       el.style.borderColor = lsrRenderedCount ? "rgba(255,42,42,0.7)" : "rgba(16,185,129,0.5)";
     } else if (dabsLoadState === "stale" && dabsData) {
-      el.textContent = "DABS veraltet (Stand " + (dabsData.date || "—") + ") – heute neu prüfen";
-      el.style.borderColor = "rgba(245,158,11,0.6)";
+      el.textContent = "⚠️ DABS veraltet (Stand " + (dabsData.date || "unbekannt") + ") – heute neu prüfen";
+      el.style.borderColor = "rgba(255,42,42,0.9)";
+      el.style.color = "#ff4d4d";
     } else if (dabsLoadState === "loading") {
       el.textContent = "DABS: wird geladen…";
     } else {
@@ -4840,10 +4841,12 @@
   function applyDabsData(data, manual) {
     dabsData = data;
     const today = zurichDateStr();
-    if (data.date && data.date !== today && !manual) {
+    // Fehlendes Datum gilt strikt als veraltet; manuell importierte Daten ohne heutiges Datum ebenfalls.
+    if (!data.date || (data.date !== today && !manual)) {
       dabsLoadState = "stale";
       dabsData = Object.assign({}, data, { activeLsrs: [] });
       renderActiveLsrs();
+      updateDabsBanner();
       return;
     }
     dabsLoadState = "ok";
@@ -4857,6 +4860,7 @@
       renderAirspaceSheet();
     }
     renderActiveLsrs();
+    updateDabsBanner();
   }
 
   async function fetchDabsToday() {
