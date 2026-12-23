@@ -1,0 +1,109 @@
+name: Update Skyguide DABS
+
+# Runs on GitHub servers, independent of any external bot.
+# Times are UTC. Covers morning + midday in both CET (UTC+1) and CEST (UTC+2):
+#   05:15 UTC = 06:15 CET / 07:15 CEST      06:15 UTC = 07:15 CET / 08:15 CEST
+#   11:15 UTC = 12:15 CET / 13:15 CEST      12:15 UTC = 13:15 CET / 14:15 CEST
+# The script always fetches the DABS for "today" in Europe/Zurich and refuses
+# anything that is not validated, so a run before a new version simply
+# re-confirms the current official version.
+on:
+  schedule:
+    - cron: "15 5,6,11,12 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update-dabs
+  cancel-in-progress: false
+
+jobs:
+  update-dabs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y poppler-utils
+          python -m pip install --upgrade pip
+          python -m pip install playwright pymupdf numpy opencv-python-headless pillow
+          python -m playwright install --with-deps chromium
+
+      - name: Fetch and validate today's official Skyguide DABS
+        run: |
+          mkdir -p out
+          python scripts/fetch_dabs.py --out out/dabs-today.json --keep-pdf out/dabs.pdf
+          python - <<'PY'
+          import json, datetime as dt
+          from zoneinfo import ZoneInfo
+          d = json.load(open("out/dabs-today.json", encoding="utf-8"))
+          today = dt.datetime.now(ZoneInfo("Europe/Zurich")).date().isoformat()
+          assert d.get("date") == today, f"date {d.get('date')} != today {today}"
+          assert d.get("validated") is True, "not validated"
+          assert isinstance(d.get("dabsVersion"), int), "missing DABS version"
+          for k in ("activeLsrs", "activeMilIds", "notamRows", "notes"):
+              assert k in d, f"missing {k}"
+          assert isinstance(d["activeLsrs"], list)
+          print("validated", d["date"], "V", d["dabsVersion"], d["dabsGenerated"], "| cross-check:", d.get("crossCheckShv"))
+          PY
+
+      - name: Commit only when content changed (never overwrite with invalid data)
+        env:
+          SYNC_GH_PAGES: ${{ github.repository == 'CaptainLyght/inflight' && 'true' || 'false' }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          DEFAULT="${{ github.event.repository.default_branch }}"
+          TODAY=$(TZ=Europe/Zurich date +%F)
+
+          changed() {  # $1 = existing file, $2 = new file; ignores generatedAt and cross-check status text
+            python - "$1" "$2" <<'PY'
+          import json, sys, os
+          new = json.load(open(sys.argv[2], encoding="utf-8"))
+          if not os.path.exists(sys.argv[1]):
+              sys.exit(0)
+          try:
+              old = json.load(open(sys.argv[1], encoding="utf-8"))
+          except Exception:
+              sys.exit(0)
+          strip = lambda d: {k: v for k, v in d.items() if k not in ("generatedAt", "crossCheckShv")}
+          sys.exit(0 if strip(old) != strip(new) else 1)
+          PY
+          }
+
+          if changed dabs-today.json out/dabs-today.json; then
+            cp out/dabs-today.json dabs-today.json
+            git add dabs-today.json
+            git commit -m "Update DABS for ${TODAY} (GitHub Actions)"
+            git push origin "HEAD:${DEFAULT}"
+            echo "Pushed to ${DEFAULT}"
+          else
+            echo "No change on ${DEFAULT}"
+          fi
+
+          if [ "${SYNC_GH_PAGES}" = "true" ]; then
+            git fetch origin gh-pages
+            git checkout -B gh-pages origin/gh-pages
+            if changed dabs-today.json out/dabs-today.json; then
+              cp out/dabs-today.json dabs-today.json
+              git add dabs-today.json
+              git commit -m "Update DABS for ${TODAY} (GitHub Actions)"
+              git push origin gh-pages
+              echo "Pushed to gh-pages"
+            else
+              echo "No change on gh-pages"
+            fi
+          fi
