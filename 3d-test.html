@@ -85,16 +85,16 @@ const S = {
 let dabsData = null, dabsState = "loading", rawSeile = [];
 
 // ===== Karte (iPhone-optimiert: nur CH-Kacheln, maxPitch 82°, schlanker Cache) =====
-const DPR = Math.min(window.devicePixelRatio || 1, 2);
+const DPR = Math.min(window.devicePixelRatio || 1, 1.5);
 const map = new maplibregl.Map({
   container: "map",
   pixelRatio: DPR,
   fadeDuration: 0,
-  maxTileCacheSize: 64,
+  maxTileCacheSize: 256,
   collectResourceTiming: false,
   center: [S.demo.lng, S.demo.lat],
-  zoom: 13.5, pitch: 78, bearing: S.demo.hdg,
-  maxPitch: 82,
+  zoom: 13.5, pitch: 74, bearing: S.demo.hdg,
+  maxPitch: 76,
   interactive: false,
   attributionControl: { compact: true },
   style: {
@@ -109,9 +109,9 @@ const map = new maplibregl.Map({
       "atmosphere-blend": 0.75
     },
     sources: {
-      "terrain-dem": { type: "raster-dem", tiles: ["https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png"], encoding: "terrarium", tileSize: 256, maxzoom: 14 },
-      "ch-sat": { type: "raster", tiles: ["https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.swissimage/default/current/3857/{z}/{x}/{y}.jpeg"], tileSize: 256, bounds: [5.85, 45.75, 10.60, 47.88], maxzoom: 18 },
-      "ch-topo": { type: "raster", tiles: ["https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.pixelkarte-farbe/default/current/3857/{z}/{x}/{y}.jpeg"], tileSize: 256, bounds: [5.85, 45.75, 10.60, 47.88], maxzoom: 18 },
+      "terrain-dem": { type: "raster-dem", tiles: ["https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png"], encoding: "terrarium", tileSize: 256, maxzoom: 12 },
+      "ch-sat": { type: "raster", tiles: ["https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.swissimage/default/current/3857/{z}/{x}/{y}.jpeg"], tileSize: 256, bounds: [5.85, 45.75, 10.60, 47.88], maxzoom: 16 },
+      "ch-topo": { type: "raster", tiles: ["https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.pixelkarte-farbe/default/current/3857/{z}/{x}/{y}.jpeg"], tileSize: 256, bounds: [5.85, 45.75, 10.60, 47.88], maxzoom: 16 },
       "kk7-thermal": { type: "raster", tiles: ["https://thermal.kk7.ch/tiles/thermals_all_all/{z}/{x}/{y}.png"], tileSize: 256, scheme: "tms", maxzoom: 12 }
     },
     layers: [
@@ -150,15 +150,15 @@ function terrainAt(lat, lng) {
 function placeCamera(lat, lng, alt, hdg, tilt) {
   const tr = map.transform;
   const vpH = tr.height || window.innerHeight || 800;
-  const pitch = Math.max(30, Math.min(82, 90 + tilt));
+  const pitch = Math.max(30, Math.min(76, 90 + tilt));
   const pr = pitch * D2R;
   const sinP = Math.sin(pr), cosP = Math.cos(pr), tanP = sinP / cosP;
 
   // Strahl-Gelände-Schnitt entlang Blickrichtung
   let hitH = null, hitE = null;
   let prevH = 0, prevDiff = 1;
-  const maxH = 15000;
-  const steps = 12;
+  const maxH = 12000;
+  const steps = 6;
   for (let i = 1; i <= steps; i++) {
     const H = (maxH * i) / steps;
     const p = destPoint(lat, lng, hdg, H);
@@ -168,7 +168,7 @@ function placeCamera(lat, lng, alt, hdg, tilt) {
     if (diff <= 0) {
       // 4 Schritte Bisektion zwischen prevH und H
       let lo = prevH, hi = H;
-      for (let b = 0; b < 4; b++) {
+      for (let b = 0; b < 2; b++) {
         const mid = 0.5 * (lo + hi);
         const pm = destPoint(lat, lng, hdg, mid);
         const gm = terrainAt(pm[0], pm[1]);
@@ -434,12 +434,14 @@ const airLayer = {
   rebuildCables(force) {
     const gl = this.gl; if (!gl || !rawSeile.length) return;
     const pLat = S.cur.lat, pLng = S.cur.lng;
-    if (!force && this.cAnchor && !this.cNeedsDem) {
+    if (!force && this.cAnchor) {
       const dist = Math.hypot((pLng - this.cAnchor[0]) * Math.cos(pLat * D2R), pLat - this.cAnchor[1]) * 111320;
-      if (dist < 3000) return;
+      if (dist < 2500) return;
     }
+    this.cRebuilds = (this.cRebuilds || 0) + 1;
+    const prevDrawn = this.cDrawnSpans || 0;
     const kx = Math.cos(pLat * D2R);
-    const maxKm = 15;
+    const maxKm = 10;
     const out = [];
     let missingDem = 0, drawn = 0;
     const merc = (lng, lat, alt) => { const c = maplibregl.MercatorCoordinate.fromLngLat([lng, lat], alt); return [c.x, c.y, c.z]; };
@@ -480,7 +482,9 @@ const airLayer = {
     this.cDrawnSpans = drawn;
     this.cAnchor = [pLng, pLat];
     this.cNeedsDem = missingDem > 0;
-    window.__cables3d = { total: rawSeile.length, drawn, missingDem, vertices: this.ccount };
+    this.cIdleDone = false;
+    window.__cables3d = { total: rawSeile.length, drawn, missingDem, vertices: this.ccount, rebuilds: this.cRebuilds };
+    return drawn > prevDrawn;
   },
 
   render(gl, matrix) {
@@ -622,9 +626,10 @@ map.on("style.load", async () => {
 
 // Nach DEM-Kachel-Laden fehlende Seil-Höhen und Boden-AGL sauber nachziehen
 map.on("idle", () => {
-  if (airLayer.cNeedsDem && rawSeile.length) {
-    airLayer.rebuildCables(true);
-    map.triggerRepaint();
+  if (airLayer.cNeedsDem && !airLayer.cIdleDone && rawSeile.length) {
+    const grew = airLayer.rebuildCables(true);
+    airLayer.cIdleDone = true;
+    if (grew) map.triggerRepaint();
   }
   const g = terrainAt(S.cur.lat, S.cur.lng);
   if (g != null && S.cur.ground == null) { S.cur.ground = g; updateHud(); }
