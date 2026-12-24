@@ -4867,6 +4867,7 @@
 
     setGeoSource("lsr-active", { type: "FeatureCollection", features: polyFeatures });
     setGeoSource("lsr-labels", { type: "FeatureCollection", features: lblFeatures });
+    if (window.__refreshAir3d) window.__refreshAir3d();
     updateActiveBadge();
   }
 
@@ -6323,6 +6324,8 @@
       id: "scene3d", type: "custom", renderingMode: "3d",
       vols: [], pilot: null, pilotAlt: 1400,
       buf: null, count: 0, lbuf: null, lcount: 0,
+      wbuf: null, wcount: 0, vbuf: null, vcount: 0, ibuf: null, icount: 0,
+      aRebuilds: 0, aNeedsDem: false, aDemTries: 0, aDemMissing: 0, airDebug: null,
       cbuf: null, ccount: 0, cAnchor: null, cNeedsDem: false, cIdleDone: false, cDrawnSpans: 0, cRebuilds: 0,
       btbuf: null, btcount: 0, bRebuilds: 0, btDebug: [],
       bbuf: null, bcount: 0,
@@ -6437,8 +6440,24 @@
         this.uSzB = gl.getUniformLocation(pB, "u_sz");
         this.uZOffB = gl.getUniformLocation(pB, "u_zOff");
 
+        // Program 5: per-vertex colored translucent 3D triangles (active airspace walls + caps)
+        const vsV = "attribute vec3 a_pos; attribute vec4 a_col; uniform mat4 u_matrix; uniform float u_zOff; varying vec4 v_col; void main(){ v_col = a_col; gl_Position = u_matrix * vec4(a_pos.x, a_pos.y, a_pos.z - u_zOff, 1.0); }";
+        const fsV = "precision mediump float; varying vec4 v_col; void main(){ gl_FragColor = vec4(v_col.rgb * v_col.a, v_col.a); }";
+        const pV = gl.createProgram();
+        gl.attachShader(pV, mk(gl.VERTEX_SHADER, vsV));
+        gl.attachShader(pV, mk(gl.FRAGMENT_SHADER, fsV));
+        gl.linkProgram(pV);
+        this.pV = pV;
+        this.vPos = gl.getAttribLocation(pV, "a_pos");
+        this.vCol = gl.getAttribLocation(pV, "a_col");
+        this.uMV = gl.getUniformLocation(pV, "u_matrix");
+        this.uZOffV = gl.getUniformLocation(pV, "u_zOff");
+
         this.buf = gl.createBuffer();
         this.lbuf = gl.createBuffer();
+        this.wbuf = gl.createBuffer();
+        this.vbuf = gl.createBuffer();
+        this.ibuf = gl.createBuffer();
         this.cbuf = gl.createBuffer();
         this.btbuf = gl.createBuffer();
         this.bbuf = gl.createBuffer();
@@ -6449,19 +6468,24 @@
 
       rebuildAirspaces() {
         const gl = this.gl; if (!gl || !is3d) return;
-        const vols = [];
+        this.aRebuilds++;
+        const vols = [], inact = [];
         const P = [cur.lng, cur.lat];
         this.pilot = P;
+        const VIS_CEIL_M = 6000; // visual cap only for unlimited / >= FL660 ceilings (clip-plane safety)
+        const capTop = (h) => (h >= 20000 ? VIS_CEIL_M : h);
         for (const a of AIRSPACES) {
           if ((a.kind === "lsr" || a.kind === "lsd") && a.dabs) continue;
           if (!a.polys || !a.polys.length) continue;
-          const det = airspaceDetail(a);
-          if (det.status !== "active") continue;
+          const status = airspaceDetail(a).status;
+          if (status !== "active" && status !== "inactive") continue; // HX: unchanged (2D dashed amber outline stays draped in 3D)
           const rings = toGeoPolygonCoords(a.polys);
           if (!rings.length || !nearPilot(rings, P, 45)) continue;
+          // lowM / highM are metres AMSL (FL converted in the SHV data build); GND = 0
           const low = Math.max(0, Number(a.lowM) || 0);
-          const high = Math.max(low + 50, Number(a.highM) || 4000);
-          vols.push({ name: a.name, low, high, rings });
+          const high = capTop(Math.max(low + 50, Number(a.highM) || 4000));
+          const gnd = low <= 0 || /^(GND|SFC)/i.test(String(a.floor || ""));
+          (status === "active" ? vols : inact).push({ id: a.id, name: a.name, low, high, gnd, rings });
         }
         const lsrFc = pendingSources["lsr-active"];
         if (lsrFc && Array.isArray(lsrFc.features)) {
@@ -6469,39 +6493,124 @@
             if (!f.geometry || f.geometry.type !== "Polygon") continue;
             const rings = f.geometry.coordinates;
             if (!rings || !rings.length || !nearPilot(rings, P, 45)) continue;
-            const low = parseMetersStr(f.properties && f.properties.lower) ?? 0;
-            const high = parseMetersStr(f.properties && f.properties.upper) ?? 4000;
-            vols.push({ name: (f.properties && f.properties.name) || "LS-R", low, high: Math.max(low + 50, high), rings });
+            const pr = f.properties || {};
+            // lsr-active features carry no limits: take the exact SHV lowM/highM of the matched zone (metres AMSL)
+            const code = pr.code || pr.name || "";
+            const shv = code ? AIRSPACES.find((a) => (a.kind === "lsr" || a.kind === "lsd") && lsrMatches(a, code)) : null;
+            let low, high;
+            if (shv) {
+              low = Math.max(0, Number(shv.lowM) || 0);
+              high = Math.max(low + 50, Number(shv.highM) || 4000);
+            } else {
+              low = parseMetersStr(pr.lower) ?? 0;
+              high = parseMetersStr(pr.upper) ?? 4000;
+            }
+            const gnd = low <= 0 || (shv ? /^(GND|SFC)/i.test(String(shv.floor || "")) : false);
+            vols.push({ id: shv ? shv.id : code, name: code || "LS-R", low, high: capTop(Math.max(low + 50, high)), gnd, rings });
           }
         }
         this.vols = vols;
 
-        const data = [], lines = [];
         const merc = (lng, lat, alt) => { const c = maplibregl.MercatorCoordinate.fromLngLat([lng, lat], alt); return [c.x, c.y, c.z]; };
         const inside = (ring, pt) => { let c = false; for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) { const xi = ring[i][0], yi = ring[i][1], xj = ring[j][0], yj = ring[j][1]; if (((yi > pt[1]) !== (yj > pt[1])) && (pt[0] < (xj - xi) * (pt[1] - yi) / (yj - yi) + xi)) c = !c; } return c; };
+        // densify ring edges (~220 m) so GND bases follow the terrain cleanly
+        const densify = (ring) => {
+          const out = [], corners = [];
+          const kx = Math.cos(ring[0][1] * D2R);
+          for (let i = 0; i < ring.length - 1; i++) {
+            const a = ring[i], b = ring[i + 1];
+            corners.push(out.length);
+            out.push(a);
+            const d = Math.hypot((b[0] - a[0]) * kx, b[1] - a[1]) * 111320;
+            const n = Math.min(40, Math.floor(d / 220));
+            for (let k = 1; k < n; k++) { const t = k / n; out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]); }
+          }
+          return { pts: out, corners };
+        };
+        let demMissing = 0;
+        const baseAlt = (v, lng, lat) => {
+          if (!v.gnd) return v.low;
+          const g = terrainAt3d(lat, lng);
+          // unloaded DEM tiles report 0 m; Switzerland's lowest terrain is ~193 m, so <= 150 m means "not loaded yet"
+          if (g == null || g <= 150) { demMissing++; return v.low; }
+          return Math.min(Math.max(g, 0), v.high - 10);
+        };
+
+        const WALL = [0.937, 0.267, 0.267, 0.19];
+        const CAP = [0.937, 0.267, 0.267, 0.10];
+        const tri = (out, p, q, r, c) => { out.push(p[0], p[1], p[2], c[0], c[1], c[2], c[3], q[0], q[1], q[2], c[0], c[1], c[2], c[3], r[0], r[1], r[2], c[0], c[1], c[2], c[3]); };
+        const walls = [], lines = [], verts = [], ilines = [];
+        const dbgA = [], dbgI = [];
+
         for (const v of vols) {
+          const zs = [];
           for (const ring of v.rings) {
-            for (let i = 0; i < ring.length - 1; i++) {
-              const a = ring[i], b = ring[i + 1];
-              for (const alt of [v.low, v.high]) {
-                pushRibbonSeg(lines, merc(a[0], a[1], alt), merc(b[0], b[1], alt));
+            if (ring.length < 4) continue;
+            const dn = densify(ring);
+            const pts = dn.pts, n = pts.length;
+            const bot = pts.map((p) => baseAlt(v, p[0], p[1]));
+            const bM = pts.map((p, i) => merc(p[0], p[1], bot[i]));
+            const tM = pts.map((p) => merc(p[0], p[1], v.high));
+            for (let i = 0; i < n; i++) {
+              const j = (i + 1) % n;
+              // vertical translucent wall quad lower -> upper
+              tri(walls, bM[i], bM[j], tM[j], WALL);
+              tri(walls, bM[i], tM[j], tM[i], WALL);
+              // crisp bottom + top outline rings
+              pushRibbonSeg(lines, bM[i], bM[j]);
+              pushRibbonSeg(lines, tM[i], tM[j]);
+              zs.push(bot[i], v.high);
+            }
+            // subtle vertical corner edges
+            for (const ci of dn.corners) pushRibbonSeg(verts, bM[ci], tM[ci]);
+            // subtle caps (hidden while the pilot is inside the footprint, as before)
+            if (!(P && inside(ring, P))) {
+              const tris = earcutRing(ring);
+              for (let k = 0; k + 2 < tris.length; k += 3) {
+                const q0 = ring[tris[k]], q1 = ring[tris[k + 1]], q2 = ring[tris[k + 2]];
+                if (!v.gnd) tri(walls, merc(q0[0], q0[1], v.low), merc(q1[0], q1[1], v.low), merc(q2[0], q2[1], v.low), CAP);
+                tri(walls, merc(q0[0], q0[1], v.high), merc(q1[0], q1[1], v.high), merc(q2[0], q2[1], v.high), CAP);
               }
             }
-            if (P && inside(ring, P)) continue;
-            const tris = earcutRing(ring);
-            for (const alt of [v.high, v.low]) {
-              const sh = alt === v.high ? 1.0 : 0.7; const kd = alt === v.high ? 2 : 1;
-              for (let k = 0; k < tris.length; k++) { const q = ring[tris[k]]; const c = merc(q[0], q[1], alt); data.push(c[0], c[1], c[2], sh, kd, alt); }
-            }
           }
+          dbgA.push({ id: v.id, name: v.name, low: v.low, high: v.high, gnd: v.gnd, zMin: zs.length ? Math.round(Math.min(...zs)) : null, zMax: zs.length ? Math.round(Math.max(...zs)) : null });
         }
-        const arr = new Float32Array(data);
-        gl.bindBuffer(gl.ARRAY_BUFFER, this.buf); gl.bufferData(gl.ARRAY_BUFFER, arr, gl.STATIC_DRAW);
-        this.count = arr.length / 6;
+
+        for (const v of inact) {
+          const zs = [];
+          for (const ring of v.rings) {
+            if (ring.length < 4) continue;
+            const pts = v.gnd ? densify(ring).pts : ring.slice(0, ring.length - 1);
+            const n = pts.length;
+            const bM = pts.map((p) => merc(p[0], p[1], baseAlt(v, p[0], p[1])));
+            const tM = pts.map((p) => merc(p[0], p[1], v.high));
+            for (let i = 0; i < n; i++) {
+              const j = (i + 1) % n;
+              pushRibbonSeg(ilines, bM[i], bM[j]);
+              pushRibbonSeg(ilines, tM[i], tM[j]);
+            }
+            zs.push(v.low, v.high);
+          }
+          dbgI.push({ id: v.id, name: v.name, low: v.low, high: v.high, gnd: v.gnd });
+        }
+
+        const wa = new Float32Array(walls);
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.wbuf); gl.bufferData(gl.ARRAY_BUFFER, wa, gl.STATIC_DRAW);
+        this.wcount = wa.length / 7;
         const la = new Float32Array(lines);
         gl.bindBuffer(gl.ARRAY_BUFFER, this.lbuf); gl.bufferData(gl.ARRAY_BUFFER, la, gl.STATIC_DRAW);
         this.lcount = la.length / 7;
-        window.__air3d = { active: vols.length };
+        const va = new Float32Array(verts);
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.vbuf); gl.bufferData(gl.ARRAY_BUFFER, va, gl.STATIC_DRAW);
+        this.vcount = va.length / 7;
+        const ia = new Float32Array(ilines);
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.ibuf); gl.bufferData(gl.ARRAY_BUFFER, ia, gl.STATIC_DRAW);
+        this.icount = ia.length / 7;
+        this.count = 0;
+        this.aNeedsDem = demMissing > 0;
+        this.aDemMissing = demMissing;
+        this.airDebug = { active: dbgA, inactive: dbgI, wallVerts: this.wcount, outlineVerts: this.lcount, cornerVerts: this.vcount, inactiveLineVerts: this.icount, demMissing };
+        window.__air3d = { active: vols.length, inactive: inact.length, rebuilds: this.aRebuilds, demMissing };
       },
 
       rebuildCables(force) {
@@ -6617,32 +6726,53 @@
         gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(false);
         gl.disable(gl.CULL_FACE);
 
-        // 1. Active 3D Airspaces (red ceiling/floor lids + edges)
+        // 1. 3D Airspaces: inactive = thin muted contour rings only; active = translucent red prisms (walls lower->upper, subtle caps, crisp rings)
         if (airspaceEnabled) {
-          if (this.count) {
-            gl.useProgram(this.pA);
-            gl.uniformMatrix4fv(this.uMA, false, matrix);
-            gl.uniform1f(this.uZOffA, zOff);
-            gl.uniform4f(this.uCA, 0.937 * 0.24, 0.267 * 0.24, 0.267 * 0.24, 0.24);
-            gl.uniform1f(this.uAlt, this.pilotAlt == null ? 0 : this.pilotAlt);
-            gl.bindBuffer(gl.ARRAY_BUFFER, this.buf);
-            gl.enableVertexAttribArray(this.aPos); gl.vertexAttribPointer(this.aPos, 3, gl.FLOAT, false, 24, 0);
-            gl.enableVertexAttribArray(this.aShade); gl.vertexAttribPointer(this.aShade, 1, gl.FLOAT, false, 24, 12);
-            gl.enableVertexAttribArray(this.aKind); gl.vertexAttribPointer(this.aKind, 1, gl.FLOAT, false, 24, 16);
-            gl.enableVertexAttribArray(this.aLim); gl.vertexAttribPointer(this.aLim, 1, gl.FLOAT, false, 24, 20);
-            gl.drawArrays(gl.TRIANGLES, 0, this.count);
-          }
-          if (this.lcount) {
+          if (this.icount) {
             gl.useProgram(this.pR);
             gl.uniformMatrix4fv(this.uMR, false, matrix);
             gl.uniform1f(this.uZOffR, zOff);
             gl.uniform2f(this.uVp, vpW, vpH);
-            gl.uniform1f(this.uW, 2.2 * DPR3D);
-            gl.uniform4f(this.uCR, 0.96 * 0.88, 0.22 * 0.88, 0.22 * 0.88, 0.88);
-            gl.bindBuffer(gl.ARRAY_BUFFER, this.lbuf);
+            gl.uniform1f(this.uW, 1.4 * DPR3D);
+            gl.uniform4f(this.uCR, 0.62 * 0.62, 0.72 * 0.62, 0.70 * 0.62, 0.62);
+            gl.bindBuffer(gl.ARRAY_BUFFER, this.ibuf);
             gl.enableVertexAttribArray(this.rPos); gl.vertexAttribPointer(this.rPos, 3, gl.FLOAT, false, 28, 0);
             gl.enableVertexAttribArray(this.rOther); gl.vertexAttribPointer(this.rOther, 3, gl.FLOAT, false, 28, 12);
             gl.enableVertexAttribArray(this.rSide); gl.vertexAttribPointer(this.rSide, 1, gl.FLOAT, false, 28, 24);
+            gl.drawArrays(gl.TRIANGLES, 0, this.icount);
+          }
+          if (this.wcount) {
+            gl.useProgram(this.pV);
+            gl.uniformMatrix4fv(this.uMV, false, matrix);
+            gl.uniform1f(this.uZOffV, zOff);
+            gl.bindBuffer(gl.ARRAY_BUFFER, this.wbuf);
+            gl.enableVertexAttribArray(this.vPos); gl.vertexAttribPointer(this.vPos, 3, gl.FLOAT, false, 28, 0);
+            gl.enableVertexAttribArray(this.vCol); gl.vertexAttribPointer(this.vCol, 4, gl.FLOAT, false, 28, 12);
+            gl.drawArrays(gl.TRIANGLES, 0, this.wcount);
+          }
+          if (this.vcount || this.lcount) {
+            gl.useProgram(this.pR);
+            gl.uniformMatrix4fv(this.uMR, false, matrix);
+            gl.uniform1f(this.uZOffR, zOff);
+            gl.uniform2f(this.uVp, vpW, vpH);
+            gl.enableVertexAttribArray(this.rPos); gl.enableVertexAttribArray(this.rOther); gl.enableVertexAttribArray(this.rSide);
+          }
+          if (this.vcount) {
+            gl.uniform1f(this.uW, 1.0 * DPR3D);
+            gl.uniform4f(this.uCR, 0.98 * 0.45, 0.36 * 0.45, 0.36 * 0.45, 0.45);
+            gl.bindBuffer(gl.ARRAY_BUFFER, this.vbuf);
+            gl.vertexAttribPointer(this.rPos, 3, gl.FLOAT, false, 28, 0);
+            gl.vertexAttribPointer(this.rOther, 3, gl.FLOAT, false, 28, 12);
+            gl.vertexAttribPointer(this.rSide, 1, gl.FLOAT, false, 28, 24);
+            gl.drawArrays(gl.TRIANGLES, 0, this.vcount);
+          }
+          if (this.lcount) {
+            gl.uniform1f(this.uW, 2.2 * DPR3D);
+            gl.uniform4f(this.uCR, 0.98 * 0.92, 0.26 * 0.92, 0.26 * 0.92, 0.92);
+            gl.bindBuffer(gl.ARRAY_BUFFER, this.lbuf);
+            gl.vertexAttribPointer(this.rPos, 3, gl.FLOAT, false, 28, 0);
+            gl.vertexAttribPointer(this.rOther, 3, gl.FLOAT, false, 28, 12);
+            gl.vertexAttribPointer(this.rSide, 1, gl.FLOAT, false, 28, 24);
             gl.drawArrays(gl.TRIANGLES, 0, this.lcount);
           }
         }
@@ -6999,6 +7129,12 @@
 
     map.on("idle", () => {
       if (!is3d) return;
+      if (scene3dLayer.aNeedsDem && scene3dLayer.aDemTries < 4) {
+        scene3dLayer.aDemTries++;
+        const before = scene3dLayer.aDemMissing;
+        scene3dLayer.rebuildAirspaces();
+        if (scene3dLayer.aDemMissing < before) map.triggerRepaint();
+      }
       if (scene3dLayer.cNeedsDem && !scene3dLayer.cIdleDone && rawBazlSeile.length) {
         const grew = scene3dLayer.rebuildCables(true);
         scene3dLayer.cIdleDone = true;
@@ -7011,6 +7147,16 @@
     window.__kick3d = kick3d;
     window.__toggle3d = () => { if (is3d) exit3d(); else enter3d(); return is3d; };
     window.__onBazlLoaded3d = () => { if (is3d) { scene3dLayer.rebuildCables(true); map.triggerRepaint(); } };
+    window.__getAir3dInfo = () => {
+      const L = scene3dLayer, gl = L.gl;
+      const mToAlt = (x, y, z) => z * 40075016.686 * Math.cos((2 * Math.atan(Math.exp((0.5 - y) * 2 * Math.PI)) - Math.PI / 2));
+      const readBuf = (buf, count, stride) => { if (!gl || !buf || !count) return null; const a = new Float32Array(count * stride); gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.getBufferSubData(gl.ARRAY_BUFFER, 0, a); return a; };
+      const altStats = (a, stride) => { if (!a) return null; let mn = Infinity, mx = -Infinity; for (let i = 0; i < a.length; i += stride) { const h = mToAlt(a[i], a[i + 1], a[i + 2]); if (h < mn) mn = h; if (h > mx) mx = h; } return { min: +mn.toFixed(1), max: +mx.toFixed(1) }; };
+      const colSet = (a, stride, off) => { if (!a) return []; const st = new Set(); for (let i = 0; i < a.length; i += stride) st.add([a[i + off], a[i + off + 1], a[i + off + 2], a[i + off + 3]].map((v) => +v.toFixed(3)).join(",")); return [...st]; };
+      let walls = null, inact = null;
+      try { walls = readBuf(L.wbuf, L.wcount, 7); inact = readBuf(L.ibuf, L.icount, 7); } catch (e) { return { err: String(e) }; }
+      return Object.assign({}, L.airDebug || {}, { rebuilds: L.aRebuilds, gpuWallAlt: altStats(walls, 7), gpuWallColors: colSet(walls, 7, 3), gpuInactiveAlt: altStats(inact, 7), is3d });
+    };
     window.__refreshAir3d = () => { if (is3d) { scene3dLayer.rebuildAirspaces(); map.triggerRepaint(); } };
     window.__getBuddy3dTrackInfo = () => { let gpuColors = []; try { const gl = scene3dLayer.gl; if (gl && scene3dLayer.btbuf && scene3dLayer.btcount) { const arr = new Float32Array(scene3dLayer.btcount * 11); gl.bindBuffer(gl.ARRAY_BUFFER, scene3dLayer.btbuf); gl.getBufferSubData(gl.ARRAY_BUFFER, 0, arr); const set = new Set(); for (let i = 0; i < scene3dLayer.btcount; i++) { const o = i * 11 + 7; set.add([arr[o], arr[o+1], arr[o+2]].map((v) => Math.round(v * 255).toString(16).padStart(2, "0")).join("")); } gpuColors = [...set]; } } catch (e) { gpuColors = ["ERR " + e]; } return { gpuColors, rebuilds: scene3dLayer.bRebuilds || 0, btcount: scene3dLayer.btcount || 0, buddies: scene3dLayer.btDebug || [], selected: [...selectedBuddyTrackIds] }; }
     window.__refreshBuddies3d = () => { if (is3d) { scene3dLayer.rebuildBuddies(); map.triggerRepaint(); updateBuddies3dHud(true); } };
