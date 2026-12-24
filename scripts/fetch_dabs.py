@@ -38,6 +38,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.request
 from xml.etree import ElementTree as ET
 
@@ -77,7 +78,33 @@ def zurich_now():
 
 
 # ---------------------------------------------------------------- download
+DOWNLOAD_ATTEMPTS = 3
+DOWNLOAD_BACKOFF_S = (10, 20)  # wait before attempt 2 and 3
+
+
 def download_dabs_pdf(target_date, out_pdf):
+    """Download with up to DOWNLOAD_ATTEMPTS tries on transient skybriefing timeouts/network errors.
+
+    Validation errors (DabsError) are never retried. If every attempt fails, the last error is
+    re-raised, so main() keeps its fail-safe behaviour (nothing written, exit code 2).
+    """
+    for attempt in range(1, DOWNLOAD_ATTEMPTS + 1):
+        try:
+            return _download_dabs_pdf_once(target_date, out_pdf)
+        except DabsError:
+            raise
+        except Exception as e:
+            if attempt >= DOWNLOAD_ATTEMPTS:
+                print("Skybriefing download failed on attempt %d/%d: %s: %s" % (attempt, DOWNLOAD_ATTEMPTS, type(e).__name__, e),
+                      file=sys.stderr)
+                raise
+            wait = DOWNLOAD_BACKOFF_S[attempt - 1]
+            print("Skybriefing download attempt %d/%d failed: %s: %s; retrying in %d s"
+                  % (attempt, DOWNLOAD_ATTEMPTS, type(e).__name__, e, wait), file=sys.stderr)
+            time.sleep(wait)
+
+
+def _download_dabs_pdf_once(target_date, out_pdf):
     """Download the DABS PDF for target_date from skybriefing via headless Chromium."""
     from playwright.sync_api import sync_playwright
 
