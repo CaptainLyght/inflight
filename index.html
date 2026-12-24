@@ -6447,7 +6447,7 @@
       buf: null, count: 0, lbuf: null, lcount: 0,
       wbuf: null, wcount: 0, vbuf: null, vcount: 0, ibuf: null, icount: 0,
       aRebuilds: 0, aNeedsDem: false, aDemTries: 0, aDemMissing: 0, airDebug: null,
-      cbuf: null, ccount: 0, cAnchor: null, cNeedsDem: false, cIdleDone: false, cDrawnSpans: 0, cRebuilds: 0,
+      cbuf: null, ccount: 0, cmbuf: null, cmcount: 0, csbuf: null, cscount: 0, cAnchor: null, cNeedsDem: false, cIdleDone: false, cDrawnSpans: 0, cRebuilds: 0,
       btbuf: null, btcount: 0, bRebuilds: 0, btDebug: [],
       mtbuf: null, mtcount: 0, mRebuilds: 0, mKey: "", mDebug: null,
       bbuf: null, bcount: 0,
@@ -6581,6 +6581,8 @@
         this.vbuf = gl.createBuffer();
         this.ibuf = gl.createBuffer();
         this.cbuf = gl.createBuffer();
+        this.cmbuf = gl.createBuffer();
+        this.csbuf = gl.createBuffer();
         this.btbuf = gl.createBuffer();
         this.bbuf = gl.createBuffer();
         this.mtbuf = gl.createBuffer();
@@ -6748,6 +6750,13 @@
         const kx = Math.cos(pLat * D2R);
         const maxKm = 10;
         const out = [];
+        const mout = [], sout = [];      // v512: vertical end masts + ground-projection shadow line
+        const mastEnds = new Map();
+        const noteEnd = (lat, lng, z, a) => {
+          const key = Math.round(lat * 1e5) + "_" + Math.round(lng * 1e5);
+          const e = mastEnds.get(key);
+          if (!e || a > e.a) mastEnds.set(key, { lat, lng, z, a });
+        };
         let missingDem = 0, drawn = 0, officialH = 0, lifted = 0;
         const merc = (lng, lat, alt) => { const c = maplibregl.MercatorCoordinate.fromLngLat([lng, lat], alt); return [c.x, c.y, c.z]; };
 
@@ -6768,6 +6777,9 @@
           const sagMax = Math.min(spanM * 0.03, hOff * 0.35);
           const segs = Math.max(4, Math.min(24, Math.ceil(spanM / 40)));
           let prev = merc(lng1, lat1, a1);
+          noteEnd(lat1, lng1, z1, a1);
+          noteEnd(lat2, lng2, z2, a2);
+          let prevG = merc(lng1, lat1, z1 + 2.0);
           for (let k = 1; k <= segs; k++) {
             const t = k / segs;
             const la = lat1 + (lat2 - lat1) * t;
@@ -6778,6 +6790,11 @@
             const pt = merc(lo, la, z);
             pushRibbonSeg(out, prev, pt);
             prev = pt;
+            const gmS = terrainAt3d(la, lo);
+            const gAlt = (gmS != null ? gmS : z1 + (z2 - z1) * t) + 2.0;
+            const gp = merc(lo, la, gAlt);
+            pushRibbonSeg(sout, prevG, gp);
+            prevG = gp;
           }
           drawn++;
         }
@@ -6785,11 +6802,19 @@
         gl.bindBuffer(gl.ARRAY_BUFFER, this.cbuf);
         gl.bufferData(gl.ARRAY_BUFFER, ca, gl.STATIC_DRAW);
         this.ccount = ca.length / 7;
+        for (const e of mastEnds.values()) {
+          if (e.a - e.z < 3) continue;
+          pushRibbonSeg(mout, merc(e.lng, e.lat, e.z), merc(e.lng, e.lat, e.a));
+        }
+        const ma = new Float32Array(mout), sa = new Float32Array(sout);
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.cmbuf); gl.bufferData(gl.ARRAY_BUFFER, ma, gl.STATIC_DRAW);
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.csbuf); gl.bufferData(gl.ARRAY_BUFFER, sa, gl.STATIC_DRAW);
+        this.cmcount = ma.length / 7; this.cscount = sa.length / 7;
         this.cDrawnSpans = drawn;
         this.cAnchor = [pLng, pLat];
         this.cNeedsDem = missingDem > 0;
         this.cIdleDone = false;
-        window.__cables3d = { total: rawBazlSeile.length, drawn, missingDem, officialH, lifted, rebuilds: this.cRebuilds, verts: this.ccount };
+        window.__cables3d = { total: rawBazlSeile.length, drawn, missingDem, officialH, lifted, rebuilds: this.cRebuilds, verts: this.ccount, mastVerts: this.cmcount, shadowVerts: this.cscount };
         return drawn > prevDrawn;
       },
 
@@ -6931,8 +6956,8 @@
           }
         }
 
-        // 2. Suspended 3D BAZL Cables (orange-red halo + bright yellow core)
-        if (bazlEnabled && this.ccount) {
+        // 2. Suspended 3D BAZL Cables: ground shadow + vertical end masts (v512) + clean red cable
+        if (bazlEnabled && (this.ccount || this.cmcount || this.cscount)) {
           gl.useProgram(this.pR);
           gl.uniformMatrix4fv(this.uMR, false, matrix);
           gl.uniform1f(this.uZOffR, zOff);
@@ -6942,10 +6967,37 @@
           gl.enableVertexAttribArray(this.rOther); gl.vertexAttribPointer(this.rOther, 3, gl.FLOAT, false, 28, 12);
           gl.enableVertexAttribArray(this.rSide); gl.vertexAttribPointer(this.rSide, 1, gl.FLOAT, false, 28, 24);
 
+          // v512: ground-projection shadow directly beneath the cable
+          if (this.cscount) {
+            gl.bindBuffer(gl.ARRAY_BUFFER, this.csbuf);
+            gl.vertexAttribPointer(this.rPos, 3, gl.FLOAT, false, 28, 0);
+            gl.vertexAttribPointer(this.rOther, 3, gl.FLOAT, false, 28, 12);
+            gl.vertexAttribPointer(this.rSide, 1, gl.FLOAT, false, 28, 24);
+            gl.uniform1f(this.uW, 2.6 * DPR3D);
+            gl.uniform4f(this.uCR, 0.02, 0.02, 0.03, 0.8);
+            gl.drawArrays(gl.TRIANGLES, 0, this.cscount);
+          }
+          // v512: vertical masts from terrain up to the cable at each end point
+          if (this.cmcount) {
+            gl.bindBuffer(gl.ARRAY_BUFFER, this.cmbuf);
+            gl.vertexAttribPointer(this.rPos, 3, gl.FLOAT, false, 28, 0);
+            gl.vertexAttribPointer(this.rOther, 3, gl.FLOAT, false, 28, 12);
+            gl.vertexAttribPointer(this.rSide, 1, gl.FLOAT, false, 28, 24);
+            gl.uniform1f(this.uW, 2.2 * DPR3D);
+            gl.uniform4f(this.uCR, 0.16, 0.18, 0.22, 0.92);
+            gl.drawArrays(gl.TRIANGLES, 0, this.cmcount);
+          }
+
           // v511: clean simple red cable line, no outline/casing pass
-          gl.uniform1f(this.uW, 2.6 * DPR3D);
-          gl.uniform4f(this.uCR, 0.94, 0.17, 0.17, 1.0);
-          gl.drawArrays(gl.TRIANGLES, 0, this.ccount);
+          if (this.ccount) {
+            gl.bindBuffer(gl.ARRAY_BUFFER, this.cbuf);
+            gl.vertexAttribPointer(this.rPos, 3, gl.FLOAT, false, 28, 0);
+            gl.vertexAttribPointer(this.rOther, 3, gl.FLOAT, false, 28, 12);
+            gl.vertexAttribPointer(this.rSide, 1, gl.FLOAT, false, 28, 24);
+            gl.uniform1f(this.uW, 2.6 * DPR3D);
+            gl.uniform4f(this.uCR, 0.94, 0.17, 0.17, 1.0);
+            gl.drawArrays(gl.TRIANGLES, 0, this.ccount);
+          }
         }
 
         // 2b. Pilot's OWN 3D flight track (climb/sink colours, depth-tested against terrain)
