@@ -6256,6 +6256,7 @@
     let pendingAir3d = false, pendingCab3d = false;
     let lastHudMs = 0;
     let overridePose = null; // only used by automated test hook __set3dPose
+    let camGuardBusy = false, camGuardFixes = 0, camPlaced = null;
     let lastProjMatrix = null;
     let lastZOff = 0;
     let lastBuddiesState = [];
@@ -6331,8 +6332,62 @@
       const mpu = 40075016.686 * Math.cos(tgt[0] * D2R);
       const zoom = Math.max(8.5, Math.min(17.5, Math.log2((ccd * mpu) / (D * tr.tileSize))));
 
-      map.jumpTo({ center: [tgt[1], tgt[0]], zoom, pitch, bearing: hdg });
+      // INF-15: record the target BEFORE jumpTo (jumpTo fires moveend synchronously -> guard must already know the new camera)
+      camPlaced = { center: [tgt[1], tgt[0]], zoom, pitch, bearing: ((hdg % 360) + 360) % 360, lat, lng, alt: altTrue, hdg, tilt };
+      const guardWasBusy = camGuardBusy;
+      camGuardBusy = true;
+      try { map.jumpTo({ center: [tgt[1], tgt[0]], zoom, pitch, bearing: hdg }); } finally { camGuardBusy = guardWasBusy; }
       window.__cam3d = { lat, lng, alt: Math.round(alt), zoom: +zoom.toFixed(3), pitch: +pitch.toFixed(1), H: Math.round(H), D: Math.round(D), E_c: Math.round(E_c) };
+      ensureCameraAboveTerrain3d();
+    }
+
+    // INF-15: the MapLibre camera sits behind the look-at centre; on slopes / after any gesture it can end up inside or below
+    // the terrain mesh (dark undersides, popping airspaces). Lift the pilot camera until the real camera is >= 30 m above ground.
+    function cameraClearance3d() {
+      try {
+        const cp = map.transform.getCameraPosition && map.transform.getCameraPosition();
+        if (!cp || !cp.lngLat || !isFinite(cp.altitude)) return null;
+        const g = terrainAt3d(cp.lngLat.lat, cp.lngLat.lng);
+        if (g == null || g <= 150) return null;
+        return { clear: cp.altitude - g, camAlt: cp.altitude, terr: g };
+      } catch (_) { return null; }
+    }
+    function ensureCameraAboveTerrain3d() {
+      if (!is3d || !camPlaced || camGuardBusy) return;
+      camGuardBusy = true;
+      try {
+        for (let i = 0; i < 4; i++) {
+          const c = cameraClearance3d();
+          if (!c || c.clear >= 30) break;
+          const lift = (30 - c.clear) + 2;
+          const P = camPlaced;
+          camGuardFixes++;
+          placeCameraLifted3d(P, lift);
+        }
+      } finally { camGuardBusy = false; }
+    }
+    function placeCameraLifted3d(P, lift) {
+      // re-place with raised altitude without re-entering the guard loop
+      const save = camGuardBusy;
+      camGuardBusy = true;
+      try {
+        const base = P.alt;
+        placeCamera3d(P.lat, P.lng, base + lift, P.hdg, P.tilt);
+        camPlaced = Object.assign({}, camPlaced, { lat: P.lat, lng: P.lng, alt: base, hdg: P.hdg, tilt: P.tilt });
+      } finally { camGuardBusy = save; }
+    }
+    // INF-15: any external camera change (residual gesture, inertia) is reverted to the pilot camera
+    function guardCamera3d() {
+      if (!is3d || !camPlaced || camGuardBusy) return;
+      const c = map.getCenter();
+      const db = Math.abs(((map.getBearing() - camPlaced.bearing + 540) % 360) - 180);
+      const moved = Math.abs(c.lng - camPlaced.center[0]) > 2e-6 || Math.abs(c.lat - camPlaced.center[1]) > 2e-6;
+      if (Math.abs(map.getPitch() - camPlaced.pitch) > 0.05 || Math.abs(map.getZoom() - camPlaced.zoom) > 0.005 || db > 0.05 || moved) {
+        camGuardBusy = true;
+        try { map.jumpTo({ center: camPlaced.center, zoom: camPlaced.zoom, pitch: camPlaced.pitch, bearing: camPlaced.bearing }); camGuardFixes++; }
+        finally { camGuardBusy = false; }
+      }
+      ensureCameraAboveTerrain3d();
     }
 
     function earcutRing(ring) {
@@ -6698,8 +6753,7 @@
               pushRibbonSeg(lines, tM[i], tM[j]);
               zs.push(bot[i], v.high);
             }
-            // subtle vertical corner edges
-            for (const ci of dn.corners) pushRibbonSeg(verts, bM[ci], tM[ci]);
+            // INF-14b: NO vertical edges at all (neither arcs nor sharp corners) - only walls + horizontal top/bottom outlines
             // subtle caps (hidden while the pilot is inside the footprint, as before)
             if (!(P && inside(ring, P))) {
               const tris = earcutRing(ring);
@@ -6947,7 +7001,19 @@
             gl.enableVertexAttribArray(this.vPos); gl.vertexAttribPointer(this.vPos, 3, gl.FLOAT, false, 28, 0);
             gl.enableVertexAttribArray(this.vCol); gl.vertexAttribPointer(this.vCol, 4, gl.FLOAT, false, 28, 12);
             gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1.0, 2.0);
+            // INF-15: draw every screen pixel of the translucent airspace volumes only ONCE per frame (stencil),
+            // so overlapping front/back walls, stacked neighbour zones and shared faces no longer create
+            // darker vertical bands or flicker while the camera moves.
+            const useStencil = !window.__noAirStencil && gl.getParameter(gl.STENCIL_BITS) > 0;
+            if (useStencil) {
+              gl.stencilMask(0xFF); // must be set BEFORE clear, otherwise the clear is masked and stale stencil values hide walls
+              gl.clearStencil(0); gl.clear(gl.STENCIL_BUFFER_BIT);
+              gl.enable(gl.STENCIL_TEST);
+              gl.stencilFunc(gl.EQUAL, 0, 0xFF);
+              gl.stencilOp(gl.KEEP, gl.KEEP, gl.INCR); // ref is 0: mark covered pixels with 1
+            }
             gl.drawArrays(gl.TRIANGLES, 0, this.wcount);
+            if (useStencil) { gl.disable(gl.STENCIL_TEST); gl.stencilOp(gl.KEEP, gl.KEEP, gl.KEEP); }
             gl.disable(gl.POLYGON_OFFSET_FILL);
           }
           if (this.vcount || this.lcount) {
@@ -7273,6 +7339,8 @@
         map.scrollZoom[fn]();
         map.touchZoomRotate[fn]();
         map.doubleClickZoom[fn]();
+        map.touchPitch[fn]();   // INF-15: two-finger pitch must not tilt the 3D pilot camera into the terrain
+        map.keyboard[fn]();
       } catch (_) {}
     }
 
@@ -7376,6 +7444,9 @@
         if (is3d) exit3d(); else enter3d();
       });
     }
+
+    map.on("moveend", () => { guardCamera3d(); });
+    map.on("pitchend", () => { guardCamera3d(); });
 
     map.on("idle", () => {
       if (!is3d) return;
