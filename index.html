@@ -2298,6 +2298,8 @@
     attributionControl: false,
     fadeDuration: 0,
     maxTileCacheSize: 600,
+    maxTileCacheZoomLevels: 5,
+    collectResourceTiming: false,
     refreshExpiredTiles: false
   });
   window.__map = map;
@@ -2348,7 +2350,9 @@
   // v510: 2D point/symbol + ground-draped cable layers that clip into 3D terrain -> hidden while 3D is ON
   const LAYERS_3D_HIDE = ["bazl-seile-casing", "bazl-seile-line", "wind-symbols", "landings-circle", "landings-label",
     "takeoffs-dot", "takeoffs-label", "heliports-dot", "heliports-label", "ogn-buddies-dot", "ogn-buddies-label",
-    "ogn-trails-line", "ogn-trails-casing", "live-track-casing", "live-track-line", "gps-acc-fill", "gps-acc-line"];
+    "ogn-trails-line", "ogn-trails-casing", "live-track-casing", "live-track-line", "gps-acc-fill", "gps-acc-line",
+    // v511: 2D draped airspace fills/outlines hidden in 3D (Z-fighting with 3D prisms on iPhone)
+    "airspaces-fill", "airspaces-line-solid", "airspaces-line-dashed", "airspaces-labels", "lsr-fill", "lsr-line", "lsr-labels-layer"];
   const vis3dSaved = {}; // id -> exact visibility before 3D (also tracks toggles made while in 3D)
   function setLayerVis(ids, visible) {
     if (!mapReady) return;
@@ -2422,10 +2426,10 @@
       type: "line",
       source: "bazl-seile",
       minzoom: 11.5,
-      layout: { "line-cap": "round", "line-join": "round" },
+      layout: { visibility: "none", "line-cap": "round", "line-join": "round" },
       paint: {
         "line-color": "#000000",
-        "line-opacity": 0.58,
+        "line-opacity": 0,
         "line-width": ["interpolate", ["linear"], ["zoom"], 11.5, 2.6, 15, 4.8]
       }
     });
@@ -2436,9 +2440,9 @@
       minzoom: 11.5,
       layout: { "line-cap": "round", "line-join": "round" },
       paint: {
-        "line-color": "#ff6b00",
+        "line-color": "#ef2b2b",
         "line-opacity": 0.96,
-        "line-width": ["interpolate", ["linear"], ["zoom"], 11.5, 1.3, 15, 2.6]
+        "line-width": ["interpolate", ["linear"], ["zoom"], 11.5, 1.6, 15, 3.0]
       }
     });
 
@@ -2939,8 +2943,8 @@
 
   // Offizielle Schweizer Feiertage (kein regulärer Luftwaffen-Flugbetrieb)
   function isSwissHoliday(y, m, d) {
-    const fixed = [[1, 1], [1, 2], [8, 1], [12, 25], [12, 26]];
-    if (fixed.some(([fm, fd]) => fm === m && fd === d)) return true;
+    // v511: fixed holidays + Swiss Air Force Christmas/New Year pause (24 Dec – 2 Jan), any year
+    if ((m === 12 && d >= 24) || (m === 1 && d <= 2) || (m === 8 && d === 1)) return true;
     const a = y % 19, b = Math.floor(y / 100), c = y % 100;
     const d1 = Math.floor(b / 4), e = b % 4, f = Math.floor((b + 8) / 25);
     const g = Math.floor((b - f + 1) / 3), h = (19 * a + b - d1 - g + 15) % 30;
@@ -4599,7 +4603,7 @@
       if (onChange) onChange(on);
     };
   }
-  bindGpuToggle("togCable", ["bazl-seile-casing", "bazl-seile-line"], "BAZL Kabel", (on) => { bazlEnabled = on; if (window.__syncLayers3d) window.__syncLayers3d(); });
+  bindGpuToggle("togCable", ["bazl-seile-line"], "BAZL Kabel", (on) => { bazlEnabled = on; if (window.__syncLayers3d) window.__syncLayers3d(); });
   bindGpuToggle("togKk7", ["kk7-layer"], "kk7 Thermik", (on) => { kk7Enabled = on; });
   bindGpuToggle("togLandings", ["landings-circle", "landings-label"], "Landeplätze", (on) => { landingsEnabled = on; });
   bindGpuToggle("togWind", ["wind-symbols"], "Live-Wind", (on) => { windEnabled = on; });
@@ -6235,7 +6239,7 @@
   // ===== INTEGRATED 3D PILOT VIEW + 3D BUDDIES (ZERO OVERHEAD WHEN OFF) =====
   (function initInFlight3D() {
     const D2R = Math.PI / 180, R2D = 180 / Math.PI;
-    const DPR3D = Math.min(window.devicePixelRatio || 1, 1.5);
+    const DPR3D = Math.min(window.devicePixelRatio || 1, 1.25);
     const DEFAULT_TILT = -12;
     const btn3d = document.getElementById("btn3d");
     const hud3d = document.getElementById("buddies3dHud");
@@ -6246,6 +6250,10 @@
     let rafId = 0;
     let lastT = 0;
     let lastCamKey = "";
+    let lastCamClamp = null;
+    let lastCamMoveMs = 0;
+    let rebuildDeferT = 0;
+    let pendingAir3d = false, pendingCab3d = false;
     let lastHudMs = 0;
     let overridePose = null; // only used by automated test hook __set3dPose
     let lastProjMatrix = null;
@@ -6267,8 +6275,12 @@
       } catch (_) { return null; }
     }
 
-    function placeCamera3d(lat, lng, alt, hdg, tilt) {
+    function placeCamera3d(lat, lng, altTrue, hdg, tilt) {
       const tr = map.transform;
+      // v511: camera never clips into the terrain mesh (e.g. standing on ground / GPS below DEM); HÖHE bar keeps the true GPS altitude
+      const gCam = terrainAt3d(lat, lng);
+      const alt = (gCam != null && gCam > 150) ? Math.max(altTrue, gCam + 28) : altTrue;
+      lastCamClamp = { trueAlt: Math.round(altTrue), camAlt: Math.round(alt), dem: gCam != null ? Math.round(gCam) : null };
       const vpH = tr.height || window.innerHeight || 800;
       const pitch = Math.max(30, Math.min(76, 90 + tilt));
       const pr = pitch * D2R;
@@ -6643,8 +6655,8 @@
           if (!v.gnd) return v.low;
           const g = terrainAt3d(lat, lng);
           // unloaded DEM tiles report 0 m; Switzerland's lowest terrain is ~193 m, so <= 150 m means "not loaded yet"
-          if (g == null || g <= 150) { demMissing++; return v.low; }
-          return Math.min(Math.max(g, 0), v.high - 10);
+          if (g == null || g <= 150) { demMissing++; return v.low + 4; }
+          return Math.min(Math.max(g + 4, 0), v.high - 10); // v511: +4 m clearance against terrain Z-fighting
         };
 
         const WALL = [0.937, 0.267, 0.267, 0.19];
@@ -6888,7 +6900,9 @@
             gl.bindBuffer(gl.ARRAY_BUFFER, this.wbuf);
             gl.enableVertexAttribArray(this.vPos); gl.vertexAttribPointer(this.vPos, 3, gl.FLOAT, false, 28, 0);
             gl.enableVertexAttribArray(this.vCol); gl.vertexAttribPointer(this.vCol, 4, gl.FLOAT, false, 28, 12);
+            gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1.0, 2.0);
             gl.drawArrays(gl.TRIANGLES, 0, this.wcount);
+            gl.disable(gl.POLYGON_OFFSET_FILL);
           }
           if (this.vcount || this.lcount) {
             gl.useProgram(this.pR);
@@ -6928,12 +6942,9 @@
           gl.enableVertexAttribArray(this.rOther); gl.vertexAttribPointer(this.rOther, 3, gl.FLOAT, false, 28, 12);
           gl.enableVertexAttribArray(this.rSide); gl.vertexAttribPointer(this.rSide, 1, gl.FLOAT, false, 28, 24);
 
-          gl.uniform1f(this.uW, 4.4 * DPR3D);
-          gl.uniform4f(this.uCR, 0.95 * 0.82, 0.20 * 0.82, 0.05 * 0.82, 0.82);
-          gl.drawArrays(gl.TRIANGLES, 0, this.ccount);
-
-          gl.uniform1f(this.uW, 2.0 * DPR3D);
-          gl.uniform4f(this.uCR, 1.0, 0.95, 0.12, 1.0);
+          // v511: clean simple red cable line, no outline/casing pass
+          gl.uniform1f(this.uW, 2.6 * DPR3D);
+          gl.uniform4f(this.uCR, 0.94, 0.17, 0.17, 1.0);
           gl.drawArrays(gl.TRIANGLES, 0, this.ccount);
         }
 
@@ -7149,6 +7160,7 @@
       const camKey = cur.lat.toFixed(6) + "|" + cur.lng.toFixed(6) + "|" + cur.alt.toFixed(1) + "|" + cur.hdg.toFixed(2) + "|" + cur.tilt.toFixed(2);
       if (camKey !== lastCamKey) {
         lastCamKey = camKey;
+        lastCamMoveMs = now;
         placeCamera3d(cur.lat, cur.lng, cur.alt, cur.hdg, cur.tilt);
         scene3dLayer.rebuildCables(false);
         updateBuddies3dHud(false);
@@ -7177,8 +7189,7 @@
           delete vis3dSaved[id];
         }
       }
-      setLayerVis(["airspaces-fill", "airspaces-line-solid", "airspaces-labels", "lsr-fill", "lsr-line", "lsr-labels-layer"], !on && airspaceEnabled);
-      setLayerVis(["airspaces-line-dashed"], airspaceEnabled);
+      if (!on) setLayerVis(["airspaces-fill", "airspaces-line-solid", "airspaces-line-dashed", "airspaces-labels", "lsr-fill", "lsr-line", "lsr-labels-layer"], airspaceEnabled);
     }
 
     function setMapInteractions(enabled) {
@@ -7207,7 +7218,7 @@
           tiles: ["https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png"],
           encoding: "terrarium",
           tileSize: 256,
-          maxzoom: 12
+          maxzoom: 11
         });
       }
       if (!layerAdded) {
@@ -7295,6 +7306,12 @@
 
     map.on("idle", () => {
       if (!is3d) return;
+      if (performance.now() - lastCamMoveMs < 250) {
+        // v511: never rebuild 3D VBOs while the camera is still moving/rotating
+        if (scene3dLayer.aNeedsDem || scene3dLayer.cNeedsDem) { pendingAir3d = pendingAir3d || scene3dLayer.aNeedsDem; pendingCab3d = pendingCab3d || scene3dLayer.cNeedsDem; scheduleDeferred3d(); }
+        updateBuddies3dHud(true);
+        return;
+      }
       if (scene3dLayer.aNeedsDem && scene3dLayer.aDemTries < 4) {
         scene3dLayer.aDemTries++;
         const before = scene3dLayer.aDemMissing;
@@ -7308,6 +7325,23 @@
       }
       updateBuddies3dHud(true);
     });
+
+    function scheduleDeferred3d() {
+      if (rebuildDeferT) return;
+      rebuildDeferT = setTimeout(() => {
+        rebuildDeferT = 0;
+        if (!is3d) { pendingAir3d = pendingCab3d = false; return; }
+        if (performance.now() - lastCamMoveMs < 250 || map.isMoving()) { scheduleDeferred3d(); return; }
+        if (pendingAir3d) { pendingAir3d = false; if (scene3dLayer.aNeedsDem && scene3dLayer.aDemTries < 4) { scene3dLayer.aDemTries++; scene3dLayer.rebuildAirspaces(); } }
+        if (pendingCab3d) { pendingCab3d = false; if (scene3dLayer.cNeedsDem) scene3dLayer.rebuildCables(true); }
+        map.triggerRepaint();
+      }, 250);
+    }
+    function requestAir3dRebuild() {
+      if (!is3d) return;
+      if (performance.now() - lastCamMoveMs < 250 || map.isMoving()) { pendingAir3d = true; scheduleDeferred3d(); return; }
+      scene3dLayer.rebuildAirspaces(); map.triggerRepaint();
+    }
 
     window.__is3dMode = false;
     window.__kick3d = kick3d;
@@ -7323,7 +7357,7 @@
       try { walls = readBuf(L.wbuf, L.wcount, 7); inact = readBuf(L.ibuf, L.icount, 7); } catch (e) { return { err: String(e) }; }
       return Object.assign({}, L.airDebug || {}, { rebuilds: L.aRebuilds, gpuWallAlt: altStats(walls, 7), gpuWallColors: colSet(walls, 7, 3), gpuInactiveAlt: altStats(inact, 7), is3d });
     };
-    window.__refreshAir3d = () => { if (is3d) { scene3dLayer.rebuildAirspaces(); map.triggerRepaint(); } };
+    window.__refreshAir3d = () => { requestAir3dRebuild(); };
     window.__getBuddy3dTrackInfo = () => { let gpuColors = []; try { const gl = scene3dLayer.gl; if (gl && scene3dLayer.btbuf && scene3dLayer.btcount) { const arr = new Float32Array(scene3dLayer.btcount * 11); gl.bindBuffer(gl.ARRAY_BUFFER, scene3dLayer.btbuf); gl.getBufferSubData(gl.ARRAY_BUFFER, 0, arr); const set = new Set(); for (let i = 0; i < scene3dLayer.btcount; i++) { const o = i * 11 + 7; set.add([arr[o], arr[o+1], arr[o+2]].map((v) => Math.round(v * 255).toString(16).padStart(2, "0")).join("")); } gpuColors = [...set]; } } catch (e) { gpuColors = ["ERR " + e]; } return { gpuColors, rebuilds: scene3dLayer.bRebuilds || 0, btcount: scene3dLayer.btcount || 0, buddies: scene3dLayer.btDebug || [], selected: [...selectedBuddyTrackIds] }; }
     window.__refreshBuddies3d = () => { if (is3d) { scene3dLayer.rebuildBuddies(); map.triggerRepaint(); updateBuddies3dHud(true); } };
     window.__ownTrack3dDirty = () => { if (is3d) { scene3dLayer.rebuildOwnTrack(false); map.triggerRepaint(); } };
@@ -7372,6 +7406,8 @@
     };
     window.__get3dState = () => ({
       active: is3d,
+      clamp: lastCamClamp,
+      pending: { air: pendingAir3d, cab: pendingCab3d },
       cam: window.__cam3d || null,
       cables3d: window.__cables3d || null,
       air3d: window.__air3d || null,
