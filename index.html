@@ -1273,6 +1273,10 @@
     color: #ffffff !important;
     box-shadow: 0 2px 10px rgba(2, 132, 199, 0.45);
   }
+  .b3d-pill.b3d-sel {
+    border-color: #fde047;
+    box-shadow: 0 0 0 2.5px rgba(253, 224, 71, 0.9), 0 2px 10px rgba(0, 0, 0, 0.55);
+  }
   .buddies-3d-hud {
     position: fixed;
     inset: 0;
@@ -1282,6 +1286,9 @@
     overflow: hidden;
   }
   .b3d-pill {
+    pointer-events: auto;
+    touch-action: manipulation;
+    cursor: pointer;
     position: absolute;
     left: 0;
     top: 0;
@@ -1891,7 +1898,7 @@
   <div class="sheet-handle"></div>
   <div class="sheet-head">
     <div>
-      <div class="sheet-title">🛡️ Lufträume & DABS</div>
+      <div class="sheet-title">🛡️ Lufträume &amp; DABS</div>
       <div id="dabsAutoStatus" style="font-size:12px;color:#e2e8f0;margin-top:6px;padding:7px 10px;border-radius:10px;background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.12);font-weight:700;">DABS: wird geladen…</div>
       <div id="dabsStamp" style="font-size:11px;color:#94a3b8;margin-top:2px;">Stand: noch nicht geprüft</div>
     </div>
@@ -1899,7 +1906,7 @@
   </div>
 
   <div style="font-size:11px;color:#94a3b8;margin-bottom:9px;padding:7px 10px;border-radius:10px;background:rgba(255,255,255,0.045);border:1px solid rgba(255,255,255,0.09);">
-    ℹ️ Status 100% automatisch nach Schweizer Ortszeit (Europe/Zurich) & DABS – alle Grenzen bleiben zur Sicherheit rot markiert.
+    ℹ️ Status 100% automatisch nach Schweizer Ortszeit (Europe/Zurich) &amp; DABS – alle Grenzen bleiben zur Sicherheit rot markiert.
   </div>
 
   <div class="as-search-wrap">
@@ -1948,7 +1955,7 @@
     <div class="ios-card-title"><span>📖 Mein Flugbuch</span><span id="lbAutoBadgeMini" class="card-pill">Auto-Erkennung</span></div>
     <button id="btnOpenLogbook" class="lb-entry-btn" type="button">
       <div class="lb-entry-main">
-        <span class="lb-entry-title" id="lbEntryTitle">📖 Flugbuch & Schirme</span>
+        <span class="lb-entry-title" id="lbEntryTitle">📖 Flugbuch &amp; Schirme</span>
         <span class="lb-entry-sub" id="lbEntrySub">0 Flüge · 0h 00min · 100 % lokal offline</span>
       </div>
       <span class="lb-entry-chev">›</span>
@@ -1957,7 +1964,7 @@
 
   <!-- Card 2: Thermik (kk7) & Landeplätze -->
   <div class="ios-card">
-    <div class="ios-card-title"><span>🔥 Thermik & Landeplätze</span><span class="card-pill">kk7 · OSM</span></div>
+    <div class="ios-card-title"><span>🔥 Thermik &amp; Landeplätze</span><span class="card-pill">kk7 · OSM</span></div>
     <button id="togKk7" class="kk7-toggle-btn on" type="button">
       <span>🔥 kk7 Thermik-Overlay</span>
       <span id="kk7StatePill" class="kk7-pill-state">EIN</span>
@@ -2032,7 +2039,7 @@
     <div class="ios-card-title"><span>🪂 Schirme</span><span id="lbActiveGliderBadge" class="card-pill">Aktiv: —</span></div>
     <div id="lbGliderBar" class="lb-glider-bar"></div>
     <div class="lb-glider-manage">
-      <span id="lbGliderHint">Tippe einen Schirm für getrennte Statistik & neue Flüge</span>
+      <span id="lbGliderHint">Tippe einen Schirm für getrennte Statistik &amp; neue Flüge</span>
       <div style="display:flex;gap:5px;flex:0 0 auto;">
         <button id="btnLbEditGlider" class="lb-mini-link" type="button">✏️ Umbenennen</button>
         <button id="btnLbDelGlider" class="lb-mini-link danger" type="button">🗑️</button>
@@ -2650,10 +2657,10 @@
       type: "circle",
       source: "ogn-buddies",
       paint: {
-        "circle-radius": 8,
+        "circle-radius": ["case", ["==", ["get", "sel"], 1], 10, 8],
         "circle-color": ["get", "dotColor"],
-        "circle-stroke-color": "#ffffff",
-        "circle-stroke-width": 2.2
+        "circle-stroke-color": ["case", ["==", ["get", "sel"], 1], "#fde047", "#ffffff"],
+        "circle-stroke-width": ["case", ["==", ["get", "sel"], 1], 3.4, 2.2]
       }
     });
     map.addLayer({
@@ -2693,24 +2700,23 @@
     // === UNIFIED INTERACTIVE TAP HANDLERS (Priority: Buddy > Wind > Landing > Heliport > LSR > Airspace) ===
     map.on("click", (e) => {
       // 1. Buddy tap -> toggle that buddy's live track + show info popup!
-      const buddyHits = map.queryRenderedFeatures(e.point, { layers: ["ogn-buddies-dot", "ogn-buddies-label"] });
+      // v5.0.8: generous 22 px hit box so finger taps on dot OR label land reliably; nearest buddy wins.
+      const bPad = 30;
+      const buddyHits = map.queryRenderedFeatures(
+        [[e.point.x - bPad, e.point.y - bPad], [e.point.x + bPad, e.point.y + bPad]],
+        { layers: ["ogn-buddies-dot", "ogn-buddies-label"] }
+      );
       if (buddyHits.length) {
-        const p = buddyHits[0].properties;
-        const bid = p.id;
-        if (selectedBuddyTrackIds.has(bid)) selectedBuddyTrackIds.delete(bid);
-        else selectedBuddyTrackIds.add(bid);
-        renderOgnTargets(lastOgnTargets);
-        const trackOn = selectedBuddyTrackIds.has(bid);
-        const ptCount = (ognTrails.get(bid) || []).length;
-        const html =
-          '<div class="pop-title">🪂 Buddy ' + p.name + '</div>' +
-          '<div class="pop-grid">' +
-            '<span class="pop-k">FLARM/ID</span><span class="pop-v">' + bid + '</span>' +
-            '<span class="pop-k">Höhe</span><span class="pop-v">' + (p.altM ? p.altM + ' m' : '—') + (p.relTxt ? ' (' + p.relTxt + ')' : '') + '</span>' +
-            '<span class="pop-k">Speed / Vario</span><span class="pop-v">' + (p.spdKmh != null ? p.spdKmh + ' km/h' : '—') + (p.climbMs != null ? ' · ' + (p.climbMs >= 0 ? '+' : '') + Number(p.climbMs).toFixed(1) + ' m/s' : '') + '</span>' +
-            '<span class="pop-k">Live-Track</span><span class="pop-v">' + (trackOn ? '✅ Eingeblendet (' + ptCount + ' Pkt.)' : 'Ausgeblendet (nochmals tippen)') + '</span>' +
-          '</div>';
-        openPopupAt(buddyHits[0].geometry.coordinates, html);
+        let best = buddyHits[0], bestD = Infinity;
+        for (const h of buddyHits) {
+          const hp = map.project(h.geometry.coordinates);
+          const d = Math.hypot(hp.x - e.point.x, hp.y - e.point.y);
+          if (d < bestD) { bestD = d; best = h; }
+        }
+        const bid = String(best.properties.id || "").toUpperCase();
+        // No popup: a popup would cover the buddy and swallow the next tap (toggle OFF).
+        closeActivePopup();
+        toggleBuddyTrack(bid);
         return;
       }
 
@@ -4510,8 +4516,8 @@
   // ===== v5.0.0 FLARM / FANET BUDDIES ONLY + TAP-TO-TOGGLE LIVE TRACK + RELATIVE ALTITUDE =====
   const OGN_BUDDY_KEY = "flugkarte_ogn_buddies_v500";
   const OGN_REFRESH_MS = 5000;
-  const OGN_TRAIL_MAX_PTS = 60;
-  const OGN_TRAIL_MAX_AGE_MS = 10 * 60 * 1000;
+  const OGN_TRAIL_MAX_PTS = 240;            // ~20 min at the 5 s OGN interval
+  const OGN_TRAIL_MAX_AGE_MS = 20 * 60 * 1000;
   let ognEnabled = false;
   let ognTimer = null;
   let lastOgnTargets = [];
@@ -4548,41 +4554,51 @@
     if (el) el.textContent = msg;
   }
 
-  function recordBuddyTrail(id, lon, lat, altM, nowMs) {
+  function recordBuddyTrail(id, lon, lat, altM, nowMs, climbMs) {
     let arr = ognTrails.get(id);
     if (!arr) { arr = []; ognTrails.set(id, arr); }
     const last = arr.length ? arr[arr.length - 1] : null;
     const a = (altM != null && isFinite(altM)) ? Number(altM) : null;
+    const c = (climbMs != null && isFinite(climbMs)) ? Number(climbMs) : null;
     // Keep a point when the buddy moved >= 10 m OR changed altitude >= 3 m (circling in a thermal!)
     const moved = !last || distMeters([last.lat, last.lon], [lat, lon]) >= 10;
     const climbed = last && a != null && last.altM != null && Math.abs(a - last.altM) >= 3;
     if (moved || climbed) {
-      arr.push({ lon, lat, altM: a, ts: nowMs });
+      arr.push({ lon, lat, altM: a, ts: nowMs, climbMs: c });
+    } else if (last) {
+      // Same fix repeated (OGN re-sends): do not add a duplicate that would create a zero-length segment.
+      if (c != null) last.climbMs = c;
     }
     const cutoff = nowMs - OGN_TRAIL_MAX_AGE_MS;
     while (arr.length > OGN_TRAIL_MAX_PTS || (arr.length > 2 && arr[0].ts < cutoff)) arr.shift();
   }
 
-  // v5.0.2: colour a buddy track segment by climb / sink
-  function buddySegmentStyle(p1, p2) {
-    const GLIDE = { color: "#38bdf8", width: 3.2, kind: "glide" };
-    if (p1.altM == null || p2.altM == null || !isFinite(p1.altM) || !isFinite(p2.altM)) return GLIDE;
-    const dAlt = p2.altM - p1.altM;
-    const dtSec = (p2.ts - p1.ts) / 1000;
-    if (dtSec >= 1) {
-      const vz = dAlt / dtSec;
-      if (vz >= 1.2) return { color: "#22c55e", width: 4.5, kind: "thermal", vz };
-      if (vz >= 0.3) return { color: "#4ade80", width: 3.8, kind: "climb", vz };
-      if (vz <= -2.5) return { color: "#ef4444", width: 3.2, kind: "sink", vz };
-      if (vz <= -1.2) return { color: "#f97316", width: 3.2, kind: "sink", vz };
-      return Object.assign({ vz }, GLIDE);
+  // v5.0.8: buddy track uses EXACTLY the pilot's burnair-style vario colour scale (varioToColor):
+  // climb red/orange/yellow, neutral green, sink cyan/indigo. Per segment vz = dAlt / dt.
+  function buddySegmentVario(p1, p2) {
+    if (p1.altM != null && p2.altM != null && isFinite(p1.altM) && isFinite(p2.altM)) {
+      const dtSec = (p2.ts - p1.ts) / 1000;
+      if (dtSec >= 0.8) return Math.max(-10, Math.min(10, (p2.altM - p1.altM) / dtSec));
     }
-    // timestamps too close -> classify by altitude delta
-    if (dAlt >= 15) return { color: "#22c55e", width: 4.5, kind: "thermal" };
-    if (dAlt >= 4) return { color: "#4ade80", width: 3.8, kind: "climb" };
-    if (dAlt <= -25) return { color: "#ef4444", width: 3.2, kind: "sink" };
-    if (dAlt <= -12) return { color: "#f97316", width: 3.2, kind: "sink" };
-    return GLIDE;
+    // timestamps unusable -> fall back to the FLARM/FANET reported climb rate
+    if (p2.climbMs != null && isFinite(p2.climbMs)) return Math.max(-10, Math.min(10, Number(p2.climbMs)));
+    return 0;
+  }
+  function buddySegmentStyle(p1, p2) {
+    const vz = buddySegmentVario(p1, p2);
+    const kind = vz >= 1.2 ? "thermal" : (vz >= 0.3 ? "climb" : (vz <= -0.8 ? "sink" : "glide"));
+    const width = vz >= 1.2 ? 4.4 : 3.8;
+    return { color: varioToColor(vz), width, kind, vz };
+  }
+
+  // Shared 2D/3D selection toggle (same Set -> selection stays in sync between 2D and 3D)
+  function toggleBuddyTrack(id) {
+    const k = String(id || "").toUpperCase();
+    if (!k) return false;
+    if (selectedBuddyTrackIds.has(k)) selectedBuddyTrackIds.delete(k);
+    else selectedBuddyTrackIds.add(k);
+    renderOgnTargets(lastOgnTargets); // also refreshes 3D buddies when 3D is on
+    return selectedBuddyTrackIds.has(k);
   }
 
   function renderOgnTargets(targets) {
@@ -4605,7 +4621,7 @@
       if (!matchedKey) continue; // BUDDIES ONLY — zero clutter from unknown pilots!
 
       const friendlyName = buddies.get(matchedKey) || t.cn || id;
-      recordBuddyTrail(matchedKey, t.lon, t.lat, t.altM, nowMs);
+      recordBuddyTrail(matchedKey, t.lon, t.lat, t.altM, nowMs, t.climbMs);
 
       // Relative altitude vs Silvan's own GPS altitude (+140 m green if higher, -80 m amber if lower, or absolute 2'140 m)
       let relTxt = "";
@@ -4636,7 +4652,8 @@
           climbMs: t.climbMs != null ? t.climbMs : null,
           labelText,
           altColor,
-          dotColor
+          dotColor,
+          sel: selectedBuddyTrackIds.has(matchedKey) ? 1 : 0
         }
       });
 
@@ -4741,12 +4758,8 @@
     window.__getBuddyTrailSegments = () => (pendingSources["ogn-trails"]?.features || []).map((f) => ({ id: f.properties.id, color: f.properties.color, width: f.properties.width, kind: f.properties.kind, vz: f.properties.vz }));
     window.__getOgnState = () => ({ trails: [...ognTrails.entries()].map(([k,v]) => [k, v.length]), selected: [...selectedBuddyTrackIds], lastTrailsFc: pendingSources["ogn-trails"]?.features?.length || 0 });
     window.__setTestGps = (lat, lon, altM) => updateGliderOnMap(lat, lon, 90, 10, altM, Date.now());
-    window.__toggleBuddyTrack = (id) => {
-      const k = String(id).toUpperCase();
-      if (selectedBuddyTrackIds.has(k)) selectedBuddyTrackIds.delete(k);
-      else selectedBuddyTrackIds.add(k);
-      renderOgnTargets(lastOgnTargets);
-    };
+    window.__toggleBuddyTrack = (id) => toggleBuddyTrack(id);
+    window.__getBuddyTrailPoints = () => [...ognTrails.entries()].map(([k, v]) => [k, v.length]);
   })();
 
   // ===== AUTOMATIC DABS (dabs-today.json) — BOLD RED ACTIVE LS-R / LS-D ON WEBGL GPU =====
@@ -5117,10 +5130,10 @@
 
     function escHtml(s) {
       return String(s == null ? "" : s)
-        .replace(/&/g, "&")
-        .replace(/</g, "<")
-        .replace(/>/g, ">")
-        .replace(/"/g, """);
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
     }
 
     function defaultState() {
@@ -5799,7 +5812,7 @@
       const listEl = document.getElementById("lbFlightList");
       if (listEl) {
         if (flights.length === 0) {
-          listEl.innerHTML = '<div class="lb-empty">Noch keine Flüge für diesen Schirm.<br>Start & Landung werden automatisch erkannt – oder importiere eine <strong>.IGC</strong>-Datei.</div>';
+          listEl.innerHTML = '<div class="lb-empty">Noch keine Flüge für diesen Schirm.<br>Start &amp; Landung werden automatisch erkannt – oder importiere eine <strong>.IGC</strong>-Datei.</div>';
         } else {
           listEl.innerHTML = flights.map((f) => {
             const isExp = expandedFlightId === f.id;
@@ -6311,7 +6324,7 @@
       vols: [], pilot: null, pilotAlt: 1400,
       buf: null, count: 0, lbuf: null, lcount: 0,
       cbuf: null, ccount: 0, cAnchor: null, cNeedsDem: false, cIdleDone: false, cDrawnSpans: 0, cRebuilds: 0,
-      btbuf: null, btcount: 0,
+      btbuf: null, btcount: 0, bRebuilds: 0, btDebug: [],
       bbuf: null, bcount: 0,
 
       onAdd(m, gl) {
@@ -6547,10 +6560,12 @@
 
       rebuildBuddies() {
         const gl = this.gl; if (!gl || !is3d) return;
+        this.bRebuilds++;
         const list = getActiveBuddiesList();
         const merc = (lng, lat, alt) => { const c = maplibregl.MercatorCoordinate.fromLngLat([lng, lat], alt); return [c.x, c.y, c.z]; };
         const bVerts = [];
         const tVerts = [];
+        const dbg = [];
 
         for (const b of list) {
           const m = merc(b.lon, b.lat, b.altM);
@@ -6559,7 +6574,11 @@
           const rgb = hexToRgb01(colHex);
           pushDiamond(bVerts, m, rgb[0], rgb[1], rgb[2], 0.98);
 
-          if (selectedBuddyTrackIds.has(b.id)) {
+          // v5.0.8: selected buddy -> full stored history (up to 240 pts / 20 min), coloured per segment
+          // by climb/sink with the pilot's vario scale. Unselected -> no trail (zero clutter).
+          const sel = selectedBuddyTrackIds.has(b.id);
+          let segs = 0; const cols = new Set();
+          if (sel) {
             const tr = ognTrails.get(b.id);
             if (tr && tr.length >= 2) {
               for (let i = 1; i < tr.length; i++) {
@@ -6568,11 +6587,14 @@
                 const a2 = p2.altM != null && isFinite(p2.altM) ? p2.altM : b.altM;
                 const st = buddySegmentStyle(p1, p2);
                 const sRgb = hexToRgb01(st.color);
-                pushColorRibbonSeg(tVerts, merc(p1.lon, p1.lat, a1), merc(p2.lon, p2.lat, a2), sRgb[0], sRgb[1], sRgb[2], 0.92);
+                pushColorRibbonSeg(tVerts, merc(p1.lon, p1.lat, a1), merc(p2.lon, p2.lat, a2), sRgb[0], sRgb[1], sRgb[2], 0.95);
+                segs++; cols.add(st.color);
               }
             }
           }
+          dbg.push({ id: b.id, selected: sel, trailPts: (ognTrails.get(b.id) || []).length, segs, colors: [...cols] });
         }
+        this.btDebug = dbg;
         const ba = new Float32Array(bVerts);
         gl.bindBuffer(gl.ARRAY_BUFFER, this.bbuf); gl.bufferData(gl.ARRAY_BUFFER, ba, gl.STATIC_DRAW);
         this.bcount = ba.length / 9;
@@ -6705,6 +6727,50 @@
       return { x: (ndcX * 0.5 + 0.5) * rect.width, y: (0.5 - ndcY * 0.5) * rect.height };
     }
 
+    const pillEls = new Map(); // buddy id -> persistent pill element
+    function syncBuddyPills(specs) {
+      const seen = new Set();
+      for (const sp of specs) {
+        seen.add(sp.id);
+        let el = pillEls.get(sp.id);
+        if (!el) {
+          el = document.createElement("div");
+          el.dataset.bid = sp.id;
+          pillEls.set(sp.id, el);
+          hud3d.appendChild(el);
+        }
+        if (el.className !== sp.cls) el.className = sp.cls;
+        if (el.style.left !== sp.left) el.style.left = sp.left;
+        if (el.style.top !== sp.top) el.style.top = sp.top;
+        if (el.textContent !== sp.text) el.textContent = sp.text;
+      }
+      for (const [id, el] of pillEls) {
+        if (!seen.has(id)) { el.remove(); pillEls.delete(id); }
+      }
+    }
+
+    // Tap / click on a 3D buddy pill -> toggle that buddy's long climb/sink 3D track.
+    // The HUD itself stays pointer-events:none, so map gestures elsewhere are never blocked.
+    if (hud3d) {
+      let pillDown = null;
+      hud3d.addEventListener("pointerdown", (ev) => {
+        const pill = ev.target && ev.target.closest ? ev.target.closest(".b3d-pill") : null;
+        if (!pill) return;
+        pillDown = { id: pill.dataset.bid, x: ev.clientX, y: ev.clientY, t: performance.now() };
+        ev.stopPropagation();
+      }, { passive: true });
+      hud3d.addEventListener("pointerup", (ev) => {
+        const d = pillDown; pillDown = null;
+        if (!d || !d.id) return;
+        ev.stopPropagation();
+        if (Math.hypot(ev.clientX - d.x, ev.clientY - d.y) > 14 || performance.now() - d.t > 800) return;
+        toggleBuddyTrack(d.id);
+        updateBuddies3dHud(true);
+      });
+      hud3d.addEventListener("pointercancel", () => { pillDown = null; });
+      hud3d.addEventListener("click", (ev) => { ev.stopPropagation(); });
+    }
+
     function updateBuddies3dHud(force) {
       if (!is3d || !hud3d) return;
       const now = performance.now();
@@ -6714,12 +6780,12 @@
       const list = getActiveBuddiesList();
       const stateOut = [];
       if (!list.length) {
-        if (hud3d.childElementCount) hud3d.innerHTML = "";
+        if (hud3d.childElementCount || pillEls.size) syncBuddyPills([]);
         lastBuddiesState = [];
         return;
       }
 
-      let htmlParts = "";
+      const pillSpecs = [];
       for (const b of list) {
         const distM = distMeters([cur.lat, cur.lng], [b.lat, b.lon]);
         if (distM > 25000) {
@@ -6742,11 +6808,11 @@
         const cls = diff >= 30 ? "b3d-hi" : (diff <= -30 ? "b3d-lo" : "b3d-eq");
         const px = Math.max(64, Math.min((window.innerWidth || 393) - 64, pt.x));
         const py = Math.max(46, Math.min((window.innerHeight || 852) - 135, pt.y));
-        htmlParts += '<div class="b3d-pill ' + cls + '" style="left:' + px.toFixed(1) + 'px;top:' + py.toFixed(1) + 'px">' +
-          String(b.name || "").replace(/[&<>"']/g, (ch) => ({ "&": "&", "<": "<", ">": ">", '"': """, "'": "&#39;" }[ch])) + ' · ' + diffTxt + ' · ' + distTxt + '</div>';
-        stateOut.push({ id: b.id, name: b.name, visible: true, distM: Math.round(distM), altDiff: diff, x: Math.round(pt.x), y: Math.round(pt.y), label: b.name + " · " + diffTxt + " · " + distTxt });
+        const selB = selectedBuddyTrackIds.has(b.id);
+        pillSpecs.push({ id: b.id, cls: "b3d-pill " + cls + (selB ? " b3d-sel" : ""), left: px.toFixed(1) + "px", top: py.toFixed(1) + "px", text: String(b.name || "") + " · " + diffTxt + " · " + distTxt });
+        stateOut.push({ id: b.id, name: b.name, visible: true, selected: selB, distM: Math.round(distM), altDiff: diff, x: Math.round(pt.x), y: Math.round(pt.y), label: b.name + " · " + diffTxt + " · " + distTxt });
       }
-      hud3d.innerHTML = htmlParts;
+      syncBuddyPills(pillSpecs);
       lastBuddiesState = stateOut;
     }
 
@@ -6817,7 +6883,7 @@
       setLayerVis(["bazl-seile-casing", "bazl-seile-line"], !on && bazlEnabled);
       setLayerVis(["airspaces-fill", "airspaces-line-solid", "airspaces-labels", "lsr-fill", "lsr-line", "lsr-labels-layer"], !on && airspaceEnabled);
       setLayerVis(["airspaces-line-dashed"], airspaceEnabled);
-      setLayerVis(["ogn-buddies-dot", "ogn-buddies-label", "ogn-trails-line"], !on);
+      setLayerVis(["ogn-buddies-dot", "ogn-buddies-label", "ogn-trails-line", "ogn-trails-casing"], !on);
     }
 
     function setMapInteractions(enabled) {
@@ -6903,7 +6969,7 @@
       overridePose = null;
       if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
       if (btn3d) btn3d.classList.remove("on");
-      if (hud3d) { hud3d.style.display = "none"; hud3d.innerHTML = ""; }
+      if (hud3d) { hud3d.style.display = "none"; syncBuddyPills([]); }
       lastBuddiesState = [];
 
       try { map.setTerrain(null); } catch (_) {}
@@ -6946,6 +7012,7 @@
     window.__toggle3d = () => { if (is3d) exit3d(); else enter3d(); return is3d; };
     window.__onBazlLoaded3d = () => { if (is3d) { scene3dLayer.rebuildCables(true); map.triggerRepaint(); } };
     window.__refreshAir3d = () => { if (is3d) { scene3dLayer.rebuildAirspaces(); map.triggerRepaint(); } };
+    window.__getBuddy3dTrackInfo = () => { let gpuColors = []; try { const gl = scene3dLayer.gl; if (gl && scene3dLayer.btbuf && scene3dLayer.btcount) { const arr = new Float32Array(scene3dLayer.btcount * 11); gl.bindBuffer(gl.ARRAY_BUFFER, scene3dLayer.btbuf); gl.getBufferSubData(gl.ARRAY_BUFFER, 0, arr); const set = new Set(); for (let i = 0; i < scene3dLayer.btcount; i++) { const o = i * 11 + 7; set.add([arr[o], arr[o+1], arr[o+2]].map((v) => Math.round(v * 255).toString(16).padStart(2, "0")).join("")); } gpuColors = [...set]; } } catch (e) { gpuColors = ["ERR " + e]; } return { gpuColors, rebuilds: scene3dLayer.bRebuilds || 0, btcount: scene3dLayer.btcount || 0, buddies: scene3dLayer.btDebug || [], selected: [...selectedBuddyTrackIds] }; }
     window.__refreshBuddies3d = () => { if (is3d) { scene3dLayer.rebuildBuddies(); map.triggerRepaint(); updateBuddies3dHud(true); } };
     window.__syncLayers3d = () => { if (is3d) { syncLayersFor3d(true); map.triggerRepaint(); } };
     window.__set3dPose = (lat, lng, alt, hdg, tilt) => {
