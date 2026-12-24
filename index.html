@@ -6642,9 +6642,21 @@
         const densify = (ring) => {
           const out = [], corners = [];
           const kx = Math.cos(ring[0][1] * D2R);
+          // INF-14: vertical corner edge ONLY at genuine sharp corners (turn > 25 deg).
+          // Arc/circle vertices (3-15 deg per step) get no vertical line -> no "prison bars".
+          const nv = ring.length - 1; // ring is closed: ring[nv] == ring[0]
+          const turnDeg = (i) => {
+            if (nv < 3) return 180;
+            const p = ring[(i - 1 + nv) % nv], q = ring[i], r = ring[(i + 1) % nv];
+            const ax = (q[0] - p[0]) * kx, ay = q[1] - p[1], bx = (r[0] - q[0]) * kx, by = r[1] - q[1];
+            const la = Math.hypot(ax, ay), lb = Math.hypot(bx, by);
+            if (la < 1e-12 || lb < 1e-12) return 0;
+            const c = Math.max(-1, Math.min(1, (ax * bx + ay * by) / (la * lb)));
+            return Math.acos(c) * R2D;
+          };
           for (let i = 0; i < ring.length - 1; i++) {
             const a = ring[i], b = ring[i + 1];
-            corners.push(out.length);
+            if (turnDeg(i) > 25) corners.push(out.length);
             out.push(a);
             const d = Math.hypot((b[0] - a[0]) * kx, b[1] - a[1]) * 111320;
             const n = Math.min(40, Math.floor(d / 220));
@@ -6769,12 +6781,21 @@
           const z1 = terrainAt3d(lat1, lng1), z2 = terrainAt3d(lat2, lng2);
           if (z1 == null || z2 == null) { missingDem++; continue; }
 
-          // v510: official BAZL max height AGL per span (s[2]); ~28 m mast approximation only if unmatched
-          const hOff = (typeof s[2] === "number" && isFinite(s[2]) && s[2] > 0) ? s[2] : 28;
+          // INF-14: endpoint cable height = official BAZL point-part top elevation (m AMSL LN02), s[k][2].
+          // s[2] (max height AGL of the span, anywhere along it) is NEVER used as endpoint mast height.
           if (typeof s[2] === "number") officialH++;
-          const a1 = z1 + hOff, a2 = z2 + hOff;
+          const endAlt = (e, z) => {
+            const el = e[2], hm = e[3];
+            if (typeof el === "number" && isFinite(el)) {
+              if (typeof hm === "number" && isFinite(hm)) return Math.max(el, z + 1); // official mast/station top
+              return Math.max(el, z + 0.5); // BAZL gives no mast height: official elevation ~ anchor at ground
+            }
+            if (typeof hm === "number" && isFinite(hm) && hm > 0) return z + hm;
+            return z + 3; // no official endpoint data (22 spans not in current BAZL set): ground anchor, no guessed mast
+          };
+          const a1 = endAlt(s[0], z1), a2 = endAlt(s[1], z2);
           const spanM = Math.hypot((lng2 - lng1) * kx, lat2 - lat1) * 111320;
-          const sagMax = Math.min(spanM * 0.03, hOff * 0.35);
+          const sagMax = Math.min(spanM * 0.025, 18);
           const segs = Math.max(4, Math.min(24, Math.ceil(spanM / 40)));
           let prev = merc(lng1, lat1, a1);
           noteEnd(lat1, lng1, z1, a1);
@@ -6786,7 +6807,7 @@
             const lo = lng1 + (lng2 - lng1) * t;
             const sag = sagMax * 4 * t * (1 - t);
             let z = a1 + (a2 - a1) * t - sag;
-            if (k < segs) { const gm = terrainAt3d(la, lo); if (gm != null && z < gm + 8) { z = gm + 8; lifted++; } }
+            if (k < segs) { const gm = terrainAt3d(la, lo); if (gm != null && gm > 150 && z < gm + 3) { z = gm + 3; lifted++; } }
             const pt = merc(lo, la, z);
             pushRibbonSeg(out, prev, pt);
             prev = pt;
@@ -6803,7 +6824,7 @@
         gl.bufferData(gl.ARRAY_BUFFER, ca, gl.STATIC_DRAW);
         this.ccount = ca.length / 7;
         for (const e of mastEnds.values()) {
-          if (e.a - e.z < 3) continue;
+          if (e.a - e.z < 1.5) continue;
           pushRibbonSeg(mout, merc(e.lng, e.lat, e.z), merc(e.lng, e.lat, e.a));
         }
         const ma = new Float32Array(mout), sa = new Float32Array(sout);
