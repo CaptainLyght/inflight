@@ -78,22 +78,28 @@ def zurich_now():
 
 
 # ---------------------------------------------------------------- download
-DOWNLOAD_ATTEMPTS = 3
-DOWNLOAD_BACKOFF_S = (10, 20)  # wait before attempt 2 and 3
+DOWNLOAD_ATTEMPTS = 4
+DOWNLOAD_BACKOFF_S = (60, 75, 90)  # wait before attempts 2, 3 and 4
+# Cross-check conflicts (SHV mirror lists a newer version, or mirror copy differs) can be a
+# short propagation lag between skybriefing and the SHV mirror. The whole fetch+validate
+# cycle is repeated after a pause; if the conflict persists, the script still fails.
+CYCLE_ATTEMPTS = 3
+CYCLE_BACKOFF_S = (60, 90)
 
 
 def download_dabs_pdf(target_date, out_pdf):
     """Download with up to DOWNLOAD_ATTEMPTS tries on transient skybriefing timeouts/network errors.
 
-    Validation errors (DabsError) are never retried. If every attempt fails, the last error is
-    re-raised, so main() keeps its fail-safe behaviour (nothing written, exit code 2).
+    If every attempt fails, the last error is re-raised so the caller can fall back to the
+    SHV mirror; main() keeps its fail-safe behaviour (nothing written, exit code 2) if that
+    fallback is not fully validated either.
     """
     for attempt in range(1, DOWNLOAD_ATTEMPTS + 1):
         try:
             return _download_dabs_pdf_once(target_date, out_pdf)
-        except DabsError:
-            raise
         except Exception as e:
+            # Includes DabsError from an incomplete Vaadin page ("not offered") or a non-PDF
+            # response: both can be transient while skybriefing is slow or redeploying.
             if attempt >= DOWNLOAD_ATTEMPTS:
                 print("Skybriefing download failed on attempt %d/%d: %s: %s" % (attempt, DOWNLOAD_ATTEMPTS, type(e).__name__, e),
                       file=sys.stderr)
@@ -130,9 +136,11 @@ def _download_dabs_pdf_once(target_date, out_pdf):
                         pass
 
             page.on("response", on_resp)
-            page.goto(DABS_PAGE, wait_until="domcontentloaded", timeout=60000)
+            # "commit" returns as soon as the response starts; the Vaadin app data is then
+            # awaited below. Waiting for domcontentloaded hit the 60 s limit on slow loads.
+            page.goto(DABS_PAGE, wait_until="commit", timeout=90000)
             links = {}
-            for _ in range(60):
+            for _ in range(120):
                 page.wait_for_timeout(500)
                 for txt in states:
                     for cap, path in re.findall(
@@ -171,6 +179,37 @@ def _http_get(url, timeout=30):
     req = urllib.request.Request(url, headers={"User-Agent": UA})
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return r.status, r.read()
+
+
+def download_shv_mirror_pdf(target_date, out_pdf):
+    """Fallback: newest SHV-archive copy of the official Skyguide DABS for target_date.
+
+    Used only when skybriefing could not be downloaded. The PDF still goes through the full
+    parse, date, chart and completeness validation in build().
+    """
+    ymd = target_date.strftime("%y%m%d")
+    last = None
+    for attempt in range(1, 4):
+        try:
+            st, page = _http_get(SHV_ARCHIVE)
+            if st != 200:
+                raise DabsError("SHV archive HTTP %s" % st)
+            versions = sorted({int(v) for v in re.findall(r"dabs-archive/%s/(\d)" % ymd, page.decode("utf-8", "replace"))})
+            if not versions:
+                raise DabsError("no SHV archive entry for %s" % target_date.isoformat())
+            v = max(versions)
+            st, mirror = _http_get("%s/%s/%d" % (SHV_ARCHIVE, ymd, v))
+            if st != 200 or not mirror.startswith(b"%PDF"):
+                raise DabsError("SHV mirror PDF download failed (HTTP %s)" % st)
+            with open(out_pdf, "wb") as f:
+                f.write(mirror)
+            return out_pdf, v
+        except Exception as e:
+            last = e
+            if attempt < 3:
+                print("SHV mirror attempt %d/3 failed: %s: %s; retrying in 30 s" % (attempt, type(e).__name__, e), file=sys.stderr)
+                time.sleep(30)
+    raise DabsError("SHV mirror fallback failed: %s" % last)
 
 
 def crosscheck_shv(pdf_bytes, target_date, version):
@@ -674,15 +713,48 @@ def main():
     tmp = None
     try:
         target = dt.date.fromisoformat(args.date) if args.date else zurich_now().date()
-        pdf_path = args.pdf
-        if not pdf_path:
-            tmp = tempfile.NamedTemporaryFile(suffix=".pdf", delete=False)
-            tmp.close()
-            pdf_path = download_dabs_pdf(target, tmp.name)
-        if args.keep_pdf:
-            with open(pdf_path, "rb") as fi, open(args.keep_pdf, "wb") as fo:
-                fo.write(fi.read())
-        out = build(pdf_path, target, crosscheck=not args.no_crosscheck and not args.pdf)
+        out = None
+        last_err = None
+        for cycle in range(1, CYCLE_ATTEMPTS + 1):
+            try:
+                pdf_path = args.pdf
+                source_note = None
+                if not pdf_path:
+                    tmp = tempfile.NamedTemporaryFile(suffix=".pdf", delete=False)
+                    tmp.close()
+                    try:
+                        pdf_path = download_dabs_pdf(target, tmp.name)
+                    except Exception as sky_err:
+                        if args.no_crosscheck:
+                            raise
+                        print("Skybriefing unavailable after %d attempts (%s: %s); trying SHV mirror of the official DABS"
+                              % (DOWNLOAD_ATTEMPTS, type(sky_err).__name__, sky_err), file=sys.stderr)
+                        pdf_path, mirror_v = download_shv_mirror_pdf(target, tmp.name)
+                        source_note = "skybriefing unreachable; source SHV mirror of official Skyguide DABS V%d" % mirror_v
+                if args.keep_pdf:
+                    with open(pdf_path, "rb") as fi, open(args.keep_pdf, "wb") as fo:
+                        fo.write(fi.read())
+                do_cross = not args.no_crosscheck and not args.pdf and source_note is None
+                out = build(pdf_path, target, crosscheck=do_cross)
+                if source_note:
+                    out["source"] = "Skyguide DABS (SHV mirror airspace.shv-fsvl.ch)"
+                    out["crossCheckShv"] = source_note
+                break
+            except Exception as e:
+                last_err = e
+                out = None
+                msg = str(e)
+                lag = isinstance(e, DabsError) and (
+                    "SHV mirror lists DABS version" in msg or "differs from skybriefing PDF" in msg
+                    or "not offered on" in msg
+                )
+                if args.pdf or cycle >= CYCLE_ATTEMPTS or not lag:
+                    raise
+                wait = CYCLE_BACKOFF_S[cycle - 1]
+                print("DABS cycle %d/%d not yet consistent: %s; retrying in %d s" % (cycle, CYCLE_ATTEMPTS, e, wait), file=sys.stderr)
+                time.sleep(wait)
+        if out is None:
+            raise last_err or DabsError("no validated DABS")
     except Exception as e:
         print("DABS ERROR: %s" % e, file=sys.stderr)
         print("Nothing written; existing %s left unchanged." % args.out, file=sys.stderr)

@@ -24,7 +24,7 @@ concurrency:
 jobs:
   update-dabs:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
         with:
@@ -71,6 +71,22 @@ jobs:
           DEFAULT="${{ github.event.repository.default_branch }}"
           TODAY=$(TZ=Europe/Zurich date +%F)
 
+          newer_or_same() {  # refuse to replace today's file with a lower DABS version (e.g. lagging mirror fallback)
+            python - "$1" "$2" <<'PY'
+          import json, sys, os
+          if not os.path.exists(sys.argv[1]):
+              sys.exit(0)
+          try:
+              old = json.load(open(sys.argv[1], encoding="utf-8"))
+              new = json.load(open(sys.argv[2], encoding="utf-8"))
+          except Exception:
+              sys.exit(0)
+          if old.get("date") == new.get("date") and isinstance(old.get("dabsVersion"), int) and isinstance(new.get("dabsVersion"), int) and new["dabsVersion"] < old["dabsVersion"]:
+              sys.exit(1)
+          sys.exit(0)
+          PY
+          }
+
           changed() {  # $1 = existing file, $2 = new file; ignores generatedAt and cross-check status text
             python - "$1" "$2" <<'PY'
           import json, sys, os
@@ -86,7 +102,7 @@ jobs:
           PY
           }
 
-          if changed dabs-today.json out/dabs-today.json; then
+          if newer_or_same dabs-today.json out/dabs-today.json && changed dabs-today.json out/dabs-today.json; then
             cp out/dabs-today.json dabs-today.json
             git add dabs-today.json
             git commit -m "Update DABS for ${TODAY} (GitHub Actions)"
@@ -99,7 +115,7 @@ jobs:
           if [ "${SYNC_GH_PAGES}" = "true" ]; then
             git fetch origin gh-pages
             git checkout -B gh-pages origin/gh-pages
-            if changed dabs-today.json out/dabs-today.json; then
+            if newer_or_same dabs-today.json out/dabs-today.json && changed dabs-today.json out/dabs-today.json; then
               cp out/dabs-today.json dabs-today.json
               git add dabs-today.json
               git commit -m "Update DABS for ${TODAY} (GitHub Actions)"
