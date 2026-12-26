@@ -1,5 +1,5 @@
 // InFlight v5.0.5 — Offline PWA Service Worker (MapLibre GL WebGL)
-const CORE_CACHE = "flugkarte-core-v525";
+const CORE_CACHE = "flugkarte-core-v526";
 const TILE_CACHE = "flugkarte-tiles-v1"; // stable across app updates: offline tiles are never wiped
 const MAX_TILES = 1600;
 
@@ -215,3 +215,4 @@ self.addEventListener("message", (event) => {
     self.skipWaiting();
   }
 });
+
