@@ -2282,7 +2282,7 @@ backdrop-filter: blur(4px);
         tiles: ["https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.swissimage/default/current/3857/{z}/{x}/{y}.jpeg"],
         tileSize: 256,
         bounds: [5.85, 45.75, 10.60, 47.88],
-        maxzoom: 18
+        maxzoom: 19
       },
       "world-topo": {
         type: "raster",
@@ -2321,14 +2321,14 @@ backdrop-filter: blur(4px);
     center: [7.8632, 46.6863],
     zoom: 13.2,
     minZoom: 5,
-    maxZoom: 18.5,
+    maxZoom: 19,
     maxPitch: 0,
     pitchWithRotate: false,
     dragRotate: true,
     touchZoomRotate: true,
     attributionControl: false,
     pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
-    antialias: false,
+    antialias: true,
     preserveDrawingBuffer: false,
     fadeDuration: 0,
     maxTileCacheSize: 600,
@@ -7091,7 +7091,7 @@ backdrop-filter: blur(4px);
       vols: [], pilot: null, pilotAlt: 1400,
       buf: null, count: 0, lbuf: null, lcount: 0,
       wbuf: null, wcount: 0, vbuf: null, vcount: 0, ibuf: null, icount: 0,
-      aRebuilds: 0, aNeedsDem: false, aDemTries: 0, aDemMissing: 0, airDebug: null,
+      aRebuilds: 0, aAnchor: null, aNeedsDem: false, aDemTries: 0, aDemMissing: 0, cDemTries: 0, airDebug: null,
       cbuf: null, ccount: 0, cmbuf: null, cmcount: 0, csbuf: null, cscount: 0, cAnchor: null, cNeedsDem: false, cIdleDone: false, cDrawnSpans: 0, cRebuilds: 0,
       btbuf: null, btcount: 0, bRebuilds: 0, btDebug: [],
       mtbuf: null, mtcount: 0, mRebuilds: 0, mKey: "", mDebug: null,
@@ -7268,16 +7268,21 @@ backdrop-filter: blur(4px);
         this.btbuf = gl.createBuffer();
         this.bbuf = gl.createBuffer();
         this.mtbuf = gl.createBuffer();
-        this.rebuildAirspaces();
+        this.rebuildAirspaces(true);
         this.rebuildCables(true);
         this.rebuildBuddies();
       },
 
-      rebuildAirspaces() {
-        const gl = this.gl; if (!gl || !is3d) return;
-        this.aRebuilds++;
-        const vols = [], inact = [];
+      rebuildAirspaces(force) {
+        const gl = this.gl; if (!gl || !is3d) return false;
         const P = [cur.lng, cur.lat];
+        if (!force && this.aAnchor) {
+          const distA = Math.hypot((P[0] - this.aAnchor[0]) * Math.cos(P[1] * D2R), P[1] - this.aAnchor[1]) * 111320;
+          if (distA < 8000) return false;
+        }
+        this.aRebuilds++;
+        this.aAnchor = P;
+        const vols = [], inact = [];
         this.pilot = P;
         const VIS_CEIL_M = 6000; // visual cap only for unlimited / >= FL660 ceilings (clip-plane safety)
         const capTop = (h) => (h >= 20000 ? VIS_CEIL_M : h);
@@ -7341,19 +7346,15 @@ backdrop-filter: blur(4px);
             if (turnDeg(i) > 25) corners.push(out.length);
             out.push(a);
             const d = Math.hypot((b[0] - a[0]) * kx, b[1] - a[1]) * 111320;
-            const n = Math.min(40, Math.floor(d / 220));
+            const n = Math.min(16, Math.floor(d / 1500));
             for (let k = 1; k < n; k++) { const t = k / n; out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]); }
           }
           return { pts: out, corners };
         };
-        let demMissing = 0;
-        const baseAlt = (v, lng, lat) => {
-          if (!v.gnd) return v.low;
-          const g = terrainAt3d(lat, lng);
-          // unloaded DEM tiles report 0 m; Switzerland's lowest terrain is ~193 m, so <= 150 m means "not loaded yet"
-          if (g == null || g <= 150) { demMissing++; return v.low + 4; }
-          return Math.min(Math.max(g + 4, 0), v.high - 10); // v511: +4 m clearance against terrain Z-fighting
-        };
+        // GND/SFC walls extend cleanly to -200 m AMSL: MapLibre's hardware terrain depth buffer occludes underground cleanly with 0 DEM queries & 0 flicker
+        const demMissing = 0;
+        const GND_FLOOR_M = -200;
+        const baseAlt = (v) => (v.gnd ? GND_FLOOR_M : v.low);
 
         const WALL = [0.937, 0.267, 0.267, 0.19];
         const CAP = [0.937, 0.267, 0.267, 0.10];
@@ -7363,22 +7364,22 @@ backdrop-filter: blur(4px);
 
         for (const v of vols) {
           const zs = [];
+          const botZ = baseAlt(v);
           for (const ring of v.rings) {
             if (ring.length < 4) continue;
             const dn = densify(ring);
             const pts = dn.pts, n = pts.length;
-            const bot = pts.map((p) => baseAlt(v, p[0], p[1]));
-            const bM = pts.map((p, i) => merc(p[0], p[1], bot[i]));
+            const bM = pts.map((p) => merc(p[0], p[1], botZ));
             const tM = pts.map((p) => merc(p[0], p[1], v.high));
             for (let i = 0; i < n; i++) {
               const j = (i + 1) % n;
               // vertical translucent wall quad lower -> upper
               tri(walls, bM[i], bM[j], tM[j], WALL);
               tri(walls, bM[i], tM[j], tM[i], WALL);
-              // crisp bottom + top outline rings
-              pushRibbonSeg(lines, bM[i], bM[j]);
+              // crisp outline rings (GND walls meet terrain via depth buffer without flickering bottom ribbon)
+              if (!v.gnd) pushRibbonSeg(lines, bM[i], bM[j]);
               pushRibbonSeg(lines, tM[i], tM[j]);
-              zs.push(bot[i], v.high);
+              zs.push(botZ, v.high);
             }
             // INF-14b: NO vertical edges at all (neither arcs nor sharp corners) - only walls + horizontal top/bottom outlines
             // subtle caps (hidden while the pilot is inside the footprint, as before)
@@ -7396,15 +7397,16 @@ backdrop-filter: blur(4px);
 
         for (const v of inact) {
           const zs = [];
+          const botZ = baseAlt(v);
           for (const ring of v.rings) {
             if (ring.length < 4) continue;
-            const pts = v.gnd ? densify(ring).pts : ring.slice(0, ring.length - 1);
+            const pts = densify(ring).pts;
             const n = pts.length;
-            const bM = pts.map((p) => merc(p[0], p[1], baseAlt(v, p[0], p[1])));
+            const bM = v.gnd ? null : pts.map((p) => merc(p[0], p[1], botZ));
             const tM = pts.map((p) => merc(p[0], p[1], v.high));
             for (let i = 0; i < n; i++) {
               const j = (i + 1) % n;
-              pushRibbonSeg(ilines, bM[i], bM[j]);
+              if (bM) pushRibbonSeg(ilines, bM[i], bM[j]);
               pushRibbonSeg(ilines, tM[i], tM[j]);
             }
             zs.push(v.low, v.high);
@@ -7488,7 +7490,7 @@ backdrop-filter: blur(4px);
           if (z1 != null) noteEnd(lat1, lng1, z1, a1);
           if (z2 != null) noteEnd(lat2, lng2, z2, a2);
           const hasBothZ = z1 != null && z2 != null;
-          let prevG = hasBothZ ? merc(lng1, lat1, z1 + 2.0) : null;
+          let prevG = hasBothZ ? merc(lng1, lat1, z1 + 3.5) : null;
           for (let k = 1; k <= segs; k++) {
             const t = k / segs;
             const la = lat1 + (lat2 - lat1) * t;
@@ -7501,7 +7503,7 @@ backdrop-filter: blur(4px);
             pushRibbonSeg(out, prev, pt);
             prev = pt;
             if (hasBothZ) {
-              const gAlt = (gm != null ? gm : z1 + (z2 - z1) * t) + 2.0;
+              const gAlt = (gm != null ? gm : z1 + (z2 - z1) * t) + 3.5;
               const gp = merc(lo, la, gAlt);
               pushRibbonSeg(sout, prevG, gp);
               prevG = gp;
@@ -7520,7 +7522,7 @@ backdrop-filter: blur(4px);
         this.ccount = ca.length / 7;
         for (const e of mastEnds.values()) {
           if (e.a - e.z < 1.5) continue;
-          pushRibbonSeg(mout, merc(e.lng, e.lat, e.z), merc(e.lng, e.lat, e.a));
+          pushRibbonSeg(mout, merc(e.lng, e.lat, e.z - 40), merc(e.lng, e.lat, e.a));
         }
         const ma = new Float32Array(mout), sa = new Float32Array(sout);
         gl.bindBuffer(gl.ARRAY_BUFFER, this.cmbuf); gl.bufferData(gl.ARRAY_BUFFER, ma, gl.STATIC_DRAW);
@@ -7529,7 +7531,7 @@ backdrop-filter: blur(4px);
         this.cDrawnSpans = drawn;
         this.cAnchor = [pLng, pLat];
         this.cNeedsDem = missingDem > 0;
-        this.cIdleDone = false;
+        if (force && !this.cDemTries) this.cIdleDone = false;
         window.__cables3d = { total: rawBazlSeile.length, drawn, missingDem, officialH, lifted, rebuilds: this.cRebuilds, verts: this.ccount, mastVerts: this.cmcount, shadowVerts: this.cscount };
         return drawn > prevDrawn;
       },
@@ -7616,7 +7618,7 @@ backdrop-filter: blur(4px);
         const mPerUnit = 40075016.686 * Math.cos(cur.lat * D2R);
         const cabFadeStart = 4800 / mPerUnit;
         const cabFadeEnd = 9600 / mPerUnit;
-        const aaPx = 1.25 * DPR3D;
+        const aaPx = 1.5 * DPR3D;
         lastProjMatrix.set(matrix);
         hasProjMatrix = true;
         lastZOff = zOff;
@@ -7651,7 +7653,7 @@ backdrop-filter: blur(4px);
             gl.bindBuffer(gl.ARRAY_BUFFER, this.wbuf);
             gl.enableVertexAttribArray(this.vPos); gl.vertexAttribPointer(this.vPos, 3, gl.FLOAT, false, 28, 0);
             gl.enableVertexAttribArray(this.vCol); gl.vertexAttribPointer(this.vCol, 4, gl.FLOAT, false, 28, 12);
-            gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1.0, 2.0);
+            gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(-1.0, -1.0);
             // Single-pass stencil: every screen pixel of translucent airspace volumes is drawn at most ONCE per frame
             const useStencil = !window.__noAirStencil && this.hasStencil;
             if (useStencil) {
@@ -7662,16 +7664,17 @@ backdrop-filter: blur(4px);
               gl.stencilOp(gl.KEEP, gl.KEEP, gl.INCR);
             }
             gl.drawArrays(gl.TRIANGLES, 0, this.wcount);
-            if (useStencil) { gl.disable(gl.STENCIL_TEST); gl.stencilOp(gl.KEEP, gl.KEEP, gl.KEEP); }
+            if (useStencil) { gl.stencilFunc(gl.ALWAYS, 0, 0xFF); gl.stencilOp(gl.KEEP, gl.KEEP, gl.KEEP); gl.disable(gl.STENCIL_TEST); }
             gl.disable(gl.POLYGON_OFFSET_FILL);
           }
           if (this.vcount || this.lcount) {
+            gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(-1.5, -1.5);
             gl.useProgram(this.pR);
             gl.uniformMatrix4fv(this.uMR, false, matrix);
             gl.uniform1f(this.uZOffR, zOff);
             gl.uniform2f(this.uVp, vpW, vpH);
             gl.uniform1f(this.uAA, aaPx);
-            gl.uniform1f(this.uZBiasR, 0.00006);
+            gl.uniform1f(this.uZBiasR, 0.00018);
             gl.uniform2f(this.uCamMercR, camM.x, camM.y);
             gl.uniform2f(this.uFadeR, 0.0, 0.0);
             gl.enableVertexAttribArray(this.rPos); gl.enableVertexAttribArray(this.rOther); gl.enableVertexAttribArray(this.rSide);
@@ -7709,39 +7712,41 @@ backdrop-filter: blur(4px);
           gl.enableVertexAttribArray(this.rOther);
           gl.enableVertexAttribArray(this.rSide);
 
-          // Ground-projection shadow directly beneath the cable
+          gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(-2.0, -2.0);
+          // Ground-projection shadow directly beneath the cable (soft alpha + clean depth bias -> zero terrain LOD flicker)
           if (this.cscount) {
-            gl.uniform1f(this.uZBiasR, 0.00075);
+            gl.uniform1f(this.uZBiasR, 0.0014);
             gl.bindBuffer(gl.ARRAY_BUFFER, this.csbuf);
             gl.vertexAttribPointer(this.rPos, 3, gl.FLOAT, false, 28, 0);
             gl.vertexAttribPointer(this.rOther, 3, gl.FLOAT, false, 28, 12);
             gl.vertexAttribPointer(this.rSide, 1, gl.FLOAT, false, 28, 24);
-            gl.uniform1f(this.uW, 2.2 * DPR3D);
-            gl.uniform4f(this.uCR, 0.02 * 0.72, 0.02 * 0.72, 0.03 * 0.72, 0.72);
+            gl.uniform1f(this.uW, 2.0 * DPR3D);
+            gl.uniform4f(this.uCR, 0.02 * 0.48, 0.02 * 0.48, 0.03 * 0.48, 0.48);
             gl.drawArrays(gl.TRIANGLES, 0, this.cscount);
           }
-          // Vertical masts from terrain up to the cable at each end point
+          // Vertical masts anchored underground into terrain up to the cable at each end point
           if (this.cmcount) {
-            gl.uniform1f(this.uZBiasR, 0.00040);
+            gl.uniform1f(this.uZBiasR, 0.0008);
             gl.bindBuffer(gl.ARRAY_BUFFER, this.cmbuf);
             gl.vertexAttribPointer(this.rPos, 3, gl.FLOAT, false, 28, 0);
             gl.vertexAttribPointer(this.rOther, 3, gl.FLOAT, false, 28, 12);
             gl.vertexAttribPointer(this.rSide, 1, gl.FLOAT, false, 28, 24);
-            gl.uniform1f(this.uW, 1.8 * DPR3D);
+            gl.uniform1f(this.uW, 1.9 * DPR3D);
             gl.uniform4f(this.uCR, 0.16 * 0.90, 0.18 * 0.90, 0.22 * 0.90, 0.90);
             gl.drawArrays(gl.TRIANGLES, 0, this.cmcount);
           }
-          // Crisp anti-aliased red cable ribbon (exact official BAZL 3D endpoints)
+          // Crisp anti-aliased red cable ribbon (exact official BAZL 3D endpoints, zero Z-fighting)
           if (this.ccount) {
-            gl.uniform1f(this.uZBiasR, 0.00055);
+            gl.uniform1f(this.uZBiasR, 0.0011);
             gl.bindBuffer(gl.ARRAY_BUFFER, this.cbuf);
             gl.vertexAttribPointer(this.rPos, 3, gl.FLOAT, false, 28, 0);
             gl.vertexAttribPointer(this.rOther, 3, gl.FLOAT, false, 28, 12);
             gl.vertexAttribPointer(this.rSide, 1, gl.FLOAT, false, 28, 24);
-            gl.uniform1f(this.uW, 2.3 * DPR3D);
+            gl.uniform1f(this.uW, 2.5 * DPR3D);
             gl.uniform4f(this.uCR, 0.94, 0.17, 0.17, 1.0);
             gl.drawArrays(gl.TRIANGLES, 0, this.ccount);
           }
+          gl.disable(gl.POLYGON_OFFSET_FILL);
         }
 
         // 2b. Pilot's OWN 3D flight track (climb/sink colours, depth-tested against terrain)
@@ -7983,7 +7988,7 @@ backdrop-filter: blur(4px);
         lastCamKey = camKey;
         lastCamMoveMs = now;
         placeCamera3d(cur.lat, cur.lng, cur.alt, cur.hdg, cur.tilt);
-        if (cur.lat !== prevLat || cur.lng !== prevLng) scene3dLayer.rebuildCables(false);
+        if (cur.lat !== prevLat || cur.lng !== prevLng) { scene3dLayer.rebuildCables(false); scene3dLayer.rebuildAirspaces(false); }
         updateBuddies3dHud(false);
       }
 
@@ -8042,8 +8047,41 @@ backdrop-filter: blur(4px);
           tiles: ["https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png"],
           encoding: "terrarium",
           tileSize: 256,
-          maxzoom: 11
+          maxzoom: 13
         });
+      }
+      if (!map.getSource("ofm-buildings")) {
+        map.addSource("ofm-buildings", {
+          type: "vector",
+          url: "https://tiles.openfreemap.org/planet"
+        });
+      }
+      if (!map.getLayer("buildings-3d")) {
+        map.addLayer({
+          id: "buildings-3d",
+          type: "fill-extrusion",
+          source: "ofm-buildings",
+          "source-layer": "building",
+          minzoom: 13,
+          maxzoom: 24,
+          filter: ["!=", ["get", "hide_3d"], true],
+          layout: { visibility: "visible" },
+          paint: {
+            "fill-extrusion-color": [
+              "interpolate", ["linear"],
+              ["coalesce", ["get", "render_height"], 9],
+              0, "#d8dee9",
+              15, "#e5e9f0",
+              40, "#f1f5f9"
+            ],
+            "fill-extrusion-height": ["coalesce", ["get", "render_height"], 9],
+            "fill-extrusion-base": ["coalesce", ["get", "render_min_height"], 0],
+            "fill-extrusion-opacity": 0.88,
+            "fill-extrusion-vertical-gradient": true
+          }
+        }, layerAdded ? "scene3d" : undefined);
+      } else {
+        map.setLayoutProperty("buildings-3d", "visibility", "visible");
       }
       if (!layerAdded) {
         map.addLayer(scene3dLayer);
@@ -8086,7 +8124,10 @@ backdrop-filter: blur(4px);
       lastCamKey = "";
       scene3dLayer.pilotAlt = cur.alt;
       placeCamera3d(cur.lat, cur.lng, cur.alt, cur.hdg, cur.tilt);
-      scene3dLayer.rebuildAirspaces();
+      scene3dLayer.aAnchor = null;
+      scene3dLayer.cAnchor = null;
+      scene3dLayer.cDemTries = 0;
+      scene3dLayer.rebuildAirspaces(true);
       scene3dLayer.rebuildCables(true);
       scene3dLayer.rebuildBuddies();
       scene3dLayer.rebuildOwnTrack(true);
@@ -8115,8 +8156,9 @@ backdrop-filter: blur(4px);
       map._elevationFreeze = false;
       try { map.setTerrain(null); } catch (_) {}
       try { map.setSky({}); } catch (_) {}
+      if (map.getLayer("buildings-3d")) map.setLayoutProperty("buildings-3d", "visibility", "none");
       map.setMaxPitch(0);
-      map.setMaxZoom(18.5);
+      map.setMaxZoom(19);
       map.transform.fov = (saved2d && saved2d.fov) ? saved2d.fov : 36.86989764584402;
 
       syncLayersFor3d(false);
@@ -8232,21 +8274,16 @@ backdrop-filter: blur(4px);
           syncElev3d();
         }
       }
-      if (performance.now() - lastCamMoveMs < 250) {
-        // v511: never rebuild 3D VBOs while the camera is still moving/rotating
-        if (scene3dLayer.aNeedsDem || scene3dLayer.cNeedsDem) { pendingAir3d = pendingAir3d || scene3dLayer.aNeedsDem; pendingCab3d = pendingCab3d || scene3dLayer.cNeedsDem; scheduleDeferred3d(); }
+      if (performance.now() - lastCamMoveMs < 400 || map.isMoving()) {
+        // never rebuild 3D VBOs while the camera is moving/rotating
+        if (scene3dLayer.cNeedsDem && !scene3dLayer.cIdleDone && scene3dLayer.cDemTries < 1) { pendingCab3d = true; scheduleDeferred3d(); }
         updateBuddies3dHud(true);
         return;
       }
-      if (scene3dLayer.aNeedsDem && scene3dLayer.aDemTries < 4) {
-        scene3dLayer.aDemTries++;
-        const before = scene3dLayer.aDemMissing;
-        scene3dLayer.rebuildAirspaces();
-        if (scene3dLayer.aDemMissing < before) map.triggerRepaint();
-      }
-      if (scene3dLayer.cNeedsDem && !scene3dLayer.cIdleDone && rawBazlSeile.length) {
-        const grew = scene3dLayer.rebuildCables(true);
+      if (scene3dLayer.cNeedsDem && !scene3dLayer.cIdleDone && scene3dLayer.cDemTries < 1 && rawBazlSeile.length) {
+        scene3dLayer.cDemTries++;
         scene3dLayer.cIdleDone = true;
+        const grew = scene3dLayer.rebuildCables(true);
         if (grew) map.triggerRepaint();
       }
       updateBuddies3dHud(true);
@@ -8257,16 +8294,23 @@ backdrop-filter: blur(4px);
       rebuildDeferT = setTimeout(() => {
         rebuildDeferT = 0;
         if (!is3d) { pendingAir3d = pendingCab3d = false; return; }
-        if (performance.now() - lastCamMoveMs < 250 || map.isMoving()) { scheduleDeferred3d(); return; }
-        if (pendingAir3d) { pendingAir3d = false; if (scene3dLayer.aNeedsDem && scene3dLayer.aDemTries < 4) { scene3dLayer.aDemTries++; scene3dLayer.rebuildAirspaces(); } }
-        if (pendingCab3d) { pendingCab3d = false; if (scene3dLayer.cNeedsDem) scene3dLayer.rebuildCables(true); }
+        if (performance.now() - lastCamMoveMs < 400 || map.isMoving()) { scheduleDeferred3d(); return; }
+        if (pendingAir3d) { pendingAir3d = false; scene3dLayer.rebuildAirspaces(true); }
+        if (pendingCab3d) {
+          pendingCab3d = false;
+          if (scene3dLayer.cNeedsDem && !scene3dLayer.cIdleDone && scene3dLayer.cDemTries < 1) {
+            scene3dLayer.cDemTries++;
+            scene3dLayer.cIdleDone = true;
+            scene3dLayer.rebuildCables(true);
+          }
+        }
         map.triggerRepaint();
-      }, 250);
+      }, 400);
     }
     function requestAir3dRebuild() {
       if (!is3d) return;
-      if (performance.now() - lastCamMoveMs < 250 || map.isMoving()) { pendingAir3d = true; scheduleDeferred3d(); return; }
-      scene3dLayer.rebuildAirspaces(); map.triggerRepaint();
+      if (performance.now() - lastCamMoveMs < 400 || map.isMoving()) { pendingAir3d = true; scheduleDeferred3d(); return; }
+      scene3dLayer.rebuildAirspaces(true); map.triggerRepaint();
     }
 
     window.__is3dMode = false;
@@ -8341,8 +8385,8 @@ backdrop-filter: blur(4px);
       if (is3d) {
         scene3dLayer.pilotAlt = alt;
         placeCamera3d(lat, lng, alt, hdg, cur.tilt);
-        scene3dLayer.rebuildAirspaces();
-        scene3dLayer.rebuildCables(true);
+        scene3dLayer.rebuildAirspaces(false);
+        scene3dLayer.rebuildCables(false);
         scene3dLayer.rebuildBuddies();
         map.triggerRepaint();
         setTimeout(() => updateBuddies3dHud(true), 80);
@@ -8407,4 +8451,3 @@ backdrop-filter: blur(4px);
 </script>
 </body>
 </html>
-
