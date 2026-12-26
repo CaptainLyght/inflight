@@ -2311,7 +2311,7 @@ backdrop-filter: blur(4px);
       { id: "ch-sat-layer", type: "raster", source: "ch-sat", layout: { visibility: "visible" }, paint: { "raster-fade-duration": 0 } },
       { id: "world-topo-layer", type: "raster", source: "world-topo", layout: { visibility: "none" }, paint: { "raster-fade-duration": 0 } },
       { id: "ch-topo-layer", type: "raster", source: "ch-topo", layout: { visibility: "none" }, paint: { "raster-fade-duration": 0 } },
-      { id: "kk7-layer", type: "raster", source: "kk7-thermal", layout: { visibility: "visible" }, paint: { "raster-opacity": 0.8, "raster-fade-duration": 0 } }
+      { id: "kk7-layer", type: "raster", source: "kk7-thermal", layout: { visibility: "visible" }, paint: { "raster-opacity": 0.65, "raster-fade-duration": 0 } }
     ]
   };
 
@@ -8041,6 +8041,7 @@ backdrop-filter: blur(4px);
     }
 
     function enter3d() {
+      try { if (map.getLayer("kk7-layer")) map.setPaintProperty("kk7-layer", "raster-opacity", 0.35); } catch (_) {}
       if (is3d || !mapReady) return;
       startCompass();
       is3d = true;
@@ -8149,6 +8150,7 @@ backdrop-filter: blur(4px);
     }
 
     function exit3d() {
+      try { if (map.getLayer("kk7-layer")) map.setPaintProperty("kk7-layer", "raster-opacity", 0.65); } catch (_) {}
       if (!is3d) return;
       is3d = false;
       window.__is3dMode = false;
