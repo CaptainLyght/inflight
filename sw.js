@@ -1,6 +1,6 @@
 // InFlight v5.0.5 — Offline PWA Service Worker (MapLibre GL WebGL)
-const CORE_CACHE = "flugkarte-core-v518";
-const TILE_CACHE = "flugkarte-tiles-v518";
+const CORE_CACHE = "flugkarte-core-v519";
+const TILE_CACHE = "flugkarte-tiles-v1"; // stable across app updates: offline tiles are never wiped
 const MAX_TILES = 1600;
 
 const PRECACHE_URLS = [
@@ -78,6 +78,21 @@ self.addEventListener("install", (event) => {
 self.addEventListener("activate", (event) => {
   event.waitUntil((async () => {
     const keys = await caches.keys();
+    // One-time migration: keep already downloaded offline tiles when moving to the stable tile cache name
+    const oldTileKeys = keys.filter((k) => k.startsWith("flugkarte-tiles-") && k !== TILE_CACHE);
+    if (oldTileKeys.length) {
+      const dst = await caches.open(TILE_CACHE);
+      for (const k of oldTileKeys) {
+        try {
+          const src = await caches.open(k);
+          for (const req of await src.keys()) {
+            if (await dst.match(req)) continue;
+            const res = await src.match(req);
+            if (res) await dst.put(req, res);
+          }
+        } catch (e) {}
+      }
+    }
     await Promise.all(
       keys
         .filter((k) => (k.startsWith("flugkarte-core-") || k.startsWith("flugkarte-tiles-")) && k !== CORE_CACHE && k !== TILE_CACHE)
@@ -117,7 +132,15 @@ function isStaticCdnHost(host) {
 async function networkFirstWithCache(request, cacheName, fallbackKeys = []) {
   const cache = await caches.open(cacheName);
   try {
-    const netRes = await fetch(request);
+    // Weak mountain signal: never hang 30-60 s -> fall back to cache after 2.5 s
+    let netRes;
+    if (typeof AbortController !== "undefined") {
+      const ac = new AbortController();
+      const tid = setTimeout(() => ac.abort(), 2500);
+      try { netRes = await fetch(request, { signal: ac.signal }); } finally { clearTimeout(tid); }
+    } else {
+      netRes = await fetch(request);
+    }
     if (netRes && (netRes.ok || netRes.type === "opaque")) {
       cache.put(request, netRes.clone()).catch(() => {});
     }
