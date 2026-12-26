@@ -2302,7 +2302,7 @@ backdrop-filter: blur(4px);
     antialias: false,
     preserveDrawingBuffer: false,
     fadeDuration: 0,
-    maxTileCacheSize: 1200,
+    maxTileCacheSize: 600,
     maxTileCacheZoomLevels: 6,
     collectResourceTiming: false,
     refreshExpiredTiles: false
@@ -4206,12 +4206,9 @@ backdrop-filter: blur(4px);
     } else {
       gliderMarker.setLngLat([lon, lat]);
     }
-    // v5.0.5: single rotation point for the glider arrow (inner SVG only)
-    {
-      const svg = gliderEl && gliderEl.querySelector("svg");
-      if (svg && typeof headingDeg === "number" && isFinite(headingDeg)) {
-        svg.style.transform = "rotate(" + Math.round(((headingDeg % 360) + 360) % 360) + "deg)";
-      }
+    // Single exact GPU rotation via MapLibre Marker (rotationAlignment:"map" -> exact heading - map.getBearing())
+    if (gliderMarker && typeof headingDeg === "number" && isFinite(headingDeg)) {
+      gliderMarker.setRotation(((headingDeg % 360) + 360) % 360);
     }
 
     if (accuracyM && isFinite(accuracyM) && accuracyM > 8 && accuracyM < 400) {
@@ -4446,9 +4443,11 @@ backdrop-filter: blur(4px);
 
   // ===== XC TRACER MAXX III via Web Bluetooth (BLE UART) =====
   // Feeds XC Tracer GPS position, baro altitude, ground speed and heading into the existing map / track / bottom bar.
-  let bleConnected = false, bleConnecting = false, bleDevice = null, bleChar = null;
+  let bleConnected = false, bleConnecting = false, bleWanted = false, bleDevice = null, bleChar = null;
   let lastBleFixAt = 0, bleBaroAlt = null, bleBaroAltAt = 0, bleBatt = null, bleBuf = "";
   let bleRmc = null; // last RMC speed/course for GGA sentences
+  let lastBleSpeedMs = null, lastBleSpeedAt = 0; // preserve last valid BLE speed for 5 s to prevent 0 <-> - HUD flicker
+  let gpsPausedForBle = false, bleWatchdogTimer = null;
   const BLE_HM10_SVC = "0000ffe0-0000-1000-8000-00805f9b34fb";
   const BLE_HM10_CHR = "0000ffe1-0000-1000-8000-00805f9b34fb";
   const BLE_NUS_SVC = "6e400001-b5a3-f393-e0a9-e50e24dcca9e";
@@ -4478,16 +4477,44 @@ backdrop-filter: blur(4px);
     if (hemi === "S" || hemi === "W") d = -d;
     return d;
   }
+  function pauseIphoneGpsForBle() {
+    if (gpsWatchId != null) {
+      try { navigator.geolocation.clearWatch(gpsWatchId); } catch (_) {}
+      gpsWatchId = null;
+    }
+    if (coarseFallbackTimer) { clearInterval(coarseFallbackTimer); coarseFallbackTimer = null; }
+    gpsPausedForBle = true;
+    if (!bleWatchdogTimer) {
+      bleWatchdogTimer = setInterval(() => {
+        if (!gpsPausedForBle) { clearInterval(bleWatchdogTimer); bleWatchdogTimer = null; return; }
+        if (!bleConnected || !lastBleFixAt || (Date.now() - lastBleFixAt) > 5000) {
+          resumeIphoneGpsFromBle();
+        }
+      }, 2000);
+    }
+  }
+  function resumeIphoneGpsFromBle() {
+    gpsPausedForBle = false;
+    if (bleWatchdogTimer) { clearInterval(bleWatchdogTimer); bleWatchdogTimer = null; }
+    if (gpsWanted && gpsWatchId == null) {
+      try { startGps(true); } catch (_) {}
+    }
+  }
   function bleFeedFix(lat, lon, alt, sogMs, course) {
     if (lat == null || lon == null || !isFinite(lat) || !isFinite(lon) || (lat === 0 && lon === 0)) return false;
     if (Math.abs(lat) > 90 || Math.abs(lon) > 180) return false;
-    lastBleFixAt = Date.now();
+    const now = Date.now();
+    lastBleFixAt = now;
     bleConnected = true;
+    if (gpsWatchId != null || coarseFallbackTimer || !gpsPausedForBle) pauseIphoneGpsForBle();
+    let useSog = (sogMs != null && isFinite(sogMs) && sogMs >= 0) ? sogMs : null;
+    if (useSog != null) { lastBleSpeedMs = useSog; lastBleSpeedAt = now; }
+    else if (lastBleSpeedMs != null && (now - lastBleSpeedAt) < 5000) { useSog = lastBleSpeedMs; }
     handleGpsFix({
       latitude: lat, longitude: lon,
       altitude: (alt != null && isFinite(alt)) ? alt : null,
       accuracy: 2, altitudeAccuracy: 1,
-      speed: (sogMs != null && isFinite(sogMs) && sogMs >= 0) ? sogMs : null,
+      speed: useSog,
       heading: (course != null && isFinite(course) && course >= 0) ? course : null
     }, 0, true);
     setBleButtonState();
@@ -4567,23 +4594,67 @@ backdrop-filter: blur(4px);
     b.classList.toggle("wait", bleConnecting || (bleConnected && !bleFresh()));
     b.setAttribute("aria-pressed", bleConnected ? "true" : "false");
   }
-  function bleResetState() {
-    bleConnected = false; bleConnecting = false; bleChar = null; bleDevice = null;
+  function bleResetState(keepDevice) {
+    bleConnected = false; bleConnecting = false; bleChar = null;
+    if (!keepDevice) { bleDevice = null; bleWanted = false; }
     lastBleFixAt = 0; bleBaroAlt = null; bleBaroAltAt = 0; bleBatt = null; bleBuf = ""; bleRmc = null;
+    lastBleSpeedMs = null; lastBleSpeedAt = 0;
     setBleButtonState();
+  }
+  async function bleAttachGatt(dev) {
+    const server = await dev.gatt.connect();
+    let chr = null;
+    try {
+      const svc = await server.getPrimaryService(BLE_HM10_SVC);
+      chr = await svc.getCharacteristic(BLE_HM10_CHR);
+    } catch (_) { chr = null; }
+    if (!chr) {
+      const svc2 = await server.getPrimaryService(BLE_NUS_SVC);
+      chr = await svc2.getCharacteristic(BLE_NUS_TX);
+    }
+    bleChar = chr;
+    try { chr.removeEventListener("characteristicvaluechanged", bleOnChunk); } catch (_) {}
+    chr.addEventListener("characteristicvaluechanged", bleOnChunk);
+    await chr.startNotifications();
+    bleConnecting = false;
+    bleConnected = true;
+    bleBuf = "";
+    setBleButtonState();
+  }
+  async function bleTryAutoReconnect() {
+    if (!bleWanted || !bleDevice || bleConnecting) return false;
+    if (bleDevice.gatt && bleDevice.gatt.connected && bleConnected) return true;
+    bleConnecting = true; setBleButtonState();
+    try {
+      await bleAttachGatt(bleDevice);
+      showToast("XC Tracer wiederverbunden", 2000);
+      return true;
+    } catch (_) {
+      bleConnecting = false;
+      setBleButtonState();
+      return false;
+    }
   }
   function bleOnDisconnected() {
     if (!bleConnected && !bleDevice) return;
-    bleResetState();
+    // Keep bleDevice + bleWanted when connection drops unexpectedly (e.g. backgrounding Bluefy) so we can auto-reconnect on return
+    const keep = bleWanted && !!bleDevice;
+    bleResetState(keep);
     const pb = document.getElementById("gpsPill2"); if (pb) pb.classList.remove("ble");
     showToast("XC Tracer getrennt – iPhone-GPS aktiv", 3500);
-    if (gpsWanted) { try { startGps(true); } catch (_) {} }
+    resumeIphoneGpsFromBle();
   }
   async function bleDisconnect() {
+    bleWanted = false;
     const dev = bleDevice;
     try { if (bleChar) await bleChar.stopNotifications(); } catch (_) {}
     try { if (dev && dev.gatt && dev.gatt.connected) dev.gatt.disconnect(); } catch (_) {}
-    if (bleConnected || bleDevice) bleOnDisconnected();
+    if (bleConnected || bleDevice) {
+      bleResetState(false);
+      const pb = document.getElementById("gpsPill2"); if (pb) pb.classList.remove("ble");
+      showToast("XC Tracer getrennt – iPhone-GPS aktiv", 3500);
+      resumeIphoneGpsFromBle();
+    }
   }
   async function bleConnect() {
     if (!("bluetooth" in navigator)) {
@@ -4595,30 +4666,15 @@ backdrop-filter: blur(4px);
     try {
       const dev = await navigator.bluetooth.requestDevice({ acceptAllDevices: true, optionalServices: [BLE_HM10_SVC, BLE_NUS_SVC] });
       bleDevice = dev;
+      bleWanted = true;
       dev.addEventListener("gattserverdisconnected", bleOnDisconnected);
-      const server = await dev.gatt.connect();
-      let chr = null;
-      try {
-        const svc = await server.getPrimaryService(BLE_HM10_SVC);
-        chr = await svc.getCharacteristic(BLE_HM10_CHR);
-      } catch (_) { chr = null; }
-      if (!chr) {
-        const svc2 = await server.getPrimaryService(BLE_NUS_SVC);
-        chr = await svc2.getCharacteristic(BLE_NUS_TX);
-      }
-      bleChar = chr;
-      chr.addEventListener("characteristicvaluechanged", bleOnChunk);
-      await chr.startNotifications();
-      bleConnecting = false;
-      bleConnected = true;
-      bleBuf = "";
-      setBleButtonState();
+      await bleAttachGatt(dev);
       if (!gpsWanted) { try { startGps(true); } catch (_) {} }
       showToast("XC Tracer verbunden – warte auf Daten", 2500);
     } catch (e) {
       bleConnecting = false;
       const cancelled = e && (e.name === "NotFoundError");
-      if (bleDevice || bleConnected) bleResetState(); else setBleButtonState();
+      if (bleDevice || bleConnected) bleResetState(false); else setBleButtonState();
       if (!cancelled) showToast("XC Tracer: Bluetooth-Verbindung fehlgeschlagen", 3500);
     }
   }
@@ -4630,7 +4686,8 @@ backdrop-filter: blur(4px);
       else bleConnect();
     });
   })();
-  window.__getBleState = () => ({ connected: bleConnected, fresh: bleFresh(), lastBleFixAt, bleBaroAlt, batt: bleBatt });
+  window.__getBleState = () => ({ connected: bleConnected, wanted: bleWanted, fresh: bleFresh(), lastBleFixAt, bleBaroAlt, batt: bleBatt, gpsPausedForBle, gpsWatchActive: gpsWatchId != null, lastBleSpeedMs });
+  window.__simulateBleDisconnect = () => { if (bleConnected || bleDevice || gpsPausedForBle) bleOnDisconnected(); };
   window.__getGpsFilterState = () => ({ lat: GPSF.lat, lon: GPSF.lon, alt: GPSF.alt, altSigma: GPSF.alt != null ? Math.sqrt(GPSF.P) : null, accepted: GPSF.accepted, rejected: GPSF.rejected, pending: !!GPSF.pend, hAcc: GPSF.hAcc, track: liveTrackPts.slice() });
 
   let gpsWanted = false; // user/app wants GPS running (so visibility restore never starts GPS unasked)
@@ -4718,6 +4775,8 @@ backdrop-filter: blur(4px);
       gpsWatchId = null;
     }
     gpsWanted = false;
+    gpsPausedForBle = false;
+    if (bleWatchdogTimer) { clearInterval(bleWatchdogTimer); bleWatchdogTimer = null; }
     if (coarseFallbackTimer) { clearInterval(coarseFallbackTimer); coarseFallbackTimer = null; }
     gpsMoving = false;
     prevFix = null;
@@ -4801,13 +4860,15 @@ backdrop-filter: blur(4px);
     return Math.round(((hh - b) % 360 + 360) % 360) % 360;
   };
   let smoothCompass = null;
+  let hasWebkitCompass = false;
   let lastHudTextAt = 0;
   function onDeviceCompass(e) {
     if (document.hidden || gpsMoving) return;
     let rawH = null;
     if (typeof e.webkitCompassHeading === "number" && isFinite(e.webkitCompassHeading) && e.webkitCompassHeading >= 0) {
+      hasWebkitCompass = true;
       rawH = (e.webkitCompassHeading + getScreenAngle() + 360) % 360;
-    } else if (e.webkitCompassHeading == null && e.alpha != null && isFinite(e.alpha)) {
+    } else if (!hasWebkitCompass && e.webkitCompassHeading == null && e.alpha != null && isFinite(e.alpha)) {
       rawH = (360 - e.alpha + getScreenAngle() + 360) % 360;
     }
     if (rawH == null || isNaN(rawH)) return;
@@ -4821,8 +4882,7 @@ backdrop-filter: blur(4px);
     compassAt = Date.now();
     lastHeading = h;
     if (typeof window.__applyHeadingRotation === "function") window.__applyHeadingRotation(h);
-    const svg = gliderEl && gliderEl.querySelector("svg");
-    if (svg) svg.style.transform = "rotate(" + Math.round(h) + "deg)";
+    if (!window.__is3dMode && gliderMarker) gliderMarker.setRotation(h);
     const now = performance.now();
     if (now - lastHudTextAt >= 60) {
       lastHudTextAt = now;
@@ -4902,15 +4962,29 @@ backdrop-filter: blur(4px);
     }
     document.getElementById("btnWake")?.classList.remove("wake-on");
   }
-  document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "visible" && gpsWatchId != null && !wakeLock) {
-      requestWakeLock();
+  function persistTrackNow() {
+    if (liveTrackPts.length) {
+      try { flushLiveTrackStorage(); } catch (_) {}
     }
-    // INF-22: no periodic kill-loop. Only after returning to the app: restart if the watch is gone,
-    // or if a previously running fix stream has been silent for > 45 s (weak signal must never be killed).
-    if (document.visibilityState === "visible" && gpsWanted &&
-        (gpsWatchId == null || (lastOwnPos && Date.now() - lastGpsFixAt > 45000))) {
-      try { startGps(true); } catch (_) {}
+  }
+  window.addEventListener("pagehide", persistTrackNow);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") {
+      persistTrackNow();
+      return;
+    }
+    if (document.visibilityState === "visible") {
+      if ((gpsWatchId != null || bleConnected) && !wakeLock) requestWakeLock();
+      // Auto-reconnect XC Tracer BLE without reopening requestDevice when returning to Bluefy/Safari
+      if (bleWanted && bleDevice && (!bleDevice.gatt || !bleDevice.gatt.connected)) {
+        bleTryAutoReconnect();
+      }
+      // INF-22: no periodic kill-loop. Only after returning to the app: restart iPhone GPS if BLE is not fresh
+      // and the watch is gone or silent for > 45 s.
+      if (gpsWanted && !bleFresh() &&
+          (gpsWatchId == null || (lastOwnPos && Date.now() - lastGpsFixAt > 45000))) {
+        try { startGps(true); } catch (_) {}
+      }
     }
   });
 
@@ -6638,7 +6712,8 @@ backdrop-filter: blur(4px);
   (function initInFlight3D() {
     const D2R = Math.PI / 180, R2D = 180 / Math.PI;
     const DPR3D = Math.min(window.devicePixelRatio || 1, 2);
-    const DEFAULT_TILT = -12;
+    const DEFAULT_TILT = -8;
+    const FOV3D_DEG = 55; // MapLibre v4 max vertical FOV: natural 1:1 wide perspective on portrait iPhone (not telephoto)
     const btn3d = document.getElementById("btn3d");
     const hud3d = document.getElementById("buddies3dHud");
 
@@ -6677,66 +6752,49 @@ backdrop-filter: blur(4px);
 
     function placeCamera3d(lat, lng, altTrue, hdg, tilt) {
       const tr = map.transform;
-      // v511: camera never clips into the terrain mesh (e.g. standing on ground / GPS below DEM); HÖHE bar keeps the true GPS altitude
+      if (Math.abs((tr.fov || 36.87) - FOV3D_DEG) > 0.1) tr.fov = FOV3D_DEG;
+      // Keep camera cleanly above DEM at pilot position so terrain mesh/skirt NEVER clips into the foreground
       const gCam = terrainAt3d(lat, lng);
-      const alt = (gCam != null && gCam > 150) ? Math.max(altTrue, gCam + 28) : altTrue;
+      const alt = (gCam != null && gCam > 150) ? Math.max(altTrue, gCam + 35) : altTrue;
       lastCamClamp = { trueAlt: Math.round(altTrue), camAlt: Math.round(alt), dem: gCam != null ? Math.round(gCam) : null };
-      const vpH = tr.height || window.innerHeight || 800;
-      const pitch = Math.max(30, Math.min(76, 90 + tilt));
-      const pr = pitch * D2R;
-      const sinP = Math.sin(pr), cosP = Math.cos(pr), tanP = sinP / cosP;
 
-      let hitH = null, hitE = null, prevH = 0;
-      const maxH = 12000;
-      const steps = 6;
-      for (let i = 1; i <= steps; i++) {
-        const H = (maxH * i) / steps;
-        const p = destPoint(lat, lng, hdg, H);
-        const g = terrainAt3d(p[0], p[1]);
-        if (g == null) continue;
-        if ((alt - H / tanP) - g <= 0) {
-          let lo = prevH, hi = H;
-          for (let b = 0; b < 2; b++) {
-            const mid = 0.5 * (lo + hi);
-            const pm = destPoint(lat, lng, hdg, mid);
-            const gm = terrainAt3d(pm[0], pm[1]);
-            if (gm == null) break;
-            if ((alt - mid / tanP) - gm > 0) lo = mid; else hi = mid;
-          }
-          hitH = Math.max(250, 0.5 * (lo + hi));
-          const pf = destPoint(lat, lng, hdg, hitH);
-          hitE = terrainAt3d(pf[0], pf[1]);
-          break;
-        }
-        prevH = H;
+      const lookDist = 5200;
+      const to = destPoint(lat, lng, hdg, lookDist);
+      const clampedTilt = Math.max(-55, Math.min(-6, tilt));
+      const toAlt = alt + lookDist * Math.tan(clampedTilt * D2R);
+
+      let camOpts = null;
+      if (typeof map.calculateCameraOptionsFromTo === "function") {
+        try {
+          camOpts = map.calculateCameraOptionsFromTo([lng, lat], alt, [to[1], to[0]], toAlt);
+        } catch (_) { camOpts = null; }
       }
 
-      let H, E_c, D;
-      if (hitH != null && hitE != null) {
-        H = hitH; E_c = hitE; D = Math.max(250, H / sinP);
+      let centerLngLat, zoom, pitch, bearing;
+      if (camOpts && camOpts.center && isFinite(camOpts.zoom) && isFinite(camOpts.pitch)) {
+        const c = camOpts.center;
+        centerLngLat = Array.isArray(c) ? c : [c.lng, c.lat];
+        zoom = Math.max(8.5, Math.min(17.5, camOpts.zoom));
+        pitch = Math.max(30, Math.min(82, camOpts.pitch));
+        bearing = isFinite(camOpts.bearing) ? camOpts.bearing : hdg;
       } else {
-        const gPilot = terrainAt3d(lat, lng);
-        const fallbackE = gPilot != null ? gPilot : Math.min(alt - 300, 600);
-        const rawH = (alt - fallbackE) * tanP;
-        H = Math.max(300, Math.min(maxH, rawH));
-        const p = destPoint(lat, lng, hdg, H);
-        const gT = terrainAt3d(p[0], p[1]);
-        E_c = gT != null ? gT : fallbackE;
-        D = Math.max(250, (alt - E_c) / cosP);
-        H = Math.max(250, Math.min(maxH, D * sinP));
+        const vpH = tr.height || window.innerHeight || 800;
+        pitch = Math.max(30, Math.min(82, 90 + clampedTilt));
+        const pr = pitch * D2R;
+        const D = Math.max(250, lookDist / Math.sin(pr));
+        const ccd = (0.5 / Math.tan(tr._fov / 2)) * vpH;
+        const mpu = 40075016.686 * Math.cos(to[0] * D2R);
+        centerLngLat = [to[1], to[0]];
+        zoom = Math.max(8.5, Math.min(17.5, Math.log2((ccd * mpu) / (D * tr.tileSize))));
+        bearing = hdg;
       }
-
-      const tgt = destPoint(lat, lng, hdg, H);
-      const ccd = (0.5 / Math.tan(tr._fov / 2)) * vpH;
-      const mpu = 40075016.686 * Math.cos(tgt[0] * D2R);
-      const zoom = Math.max(8.5, Math.min(17.5, Math.log2((ccd * mpu) / (D * tr.tileSize))));
 
       // INF-15: record the target BEFORE jumpTo (jumpTo fires moveend synchronously -> guard must already know the new camera)
-      camPlaced = { center: [tgt[1], tgt[0]], zoom, pitch, bearing: ((hdg % 360) + 360) % 360, lat, lng, alt: altTrue, hdg, tilt };
+      camPlaced = { center: centerLngLat, zoom, pitch, bearing: ((bearing % 360) + 360) % 360, lat, lng, alt: altTrue, hdg, tilt };
       const guardWasBusy = camGuardBusy;
       camGuardBusy = true;
-      try { map.jumpTo({ center: [tgt[1], tgt[0]], zoom, pitch, bearing: hdg }); } finally { camGuardBusy = guardWasBusy; }
-      window.__cam3d = { lat, lng, alt: Math.round(alt), zoom: +zoom.toFixed(3), pitch: +pitch.toFixed(1), H: Math.round(H), D: Math.round(D), E_c: Math.round(E_c) };
+      try { map.jumpTo({ center: centerLngLat, zoom, pitch, bearing }); } finally { camGuardBusy = guardWasBusy; }
+      window.__cam3d = { lat, lng, alt: Math.round(alt), zoom: +zoom.toFixed(3), pitch: +pitch.toFixed(1), fov: +(tr.fov || FOV3D_DEG).toFixed(1) };
       ensureCameraAboveTerrain3d();
     }
 
@@ -6755,10 +6813,10 @@ backdrop-filter: blur(4px);
       if (!is3d || !camPlaced || camGuardBusy) return;
       camGuardBusy = true;
       try {
-        for (let i = 0; i < 4; i++) {
+        for (let i = 0; i < 2; i++) {
           const c = cameraClearance3d();
-          if (!c || c.clear >= 30) break;
-          const lift = (30 - c.clear) + 2;
+          if (!c || c.clear >= 18) break;
+          const lift = (18 - c.clear) + 2;
           const P = camPlaced;
           camGuardFixes++;
           placeCameraLifted3d(P, lift);
@@ -6943,10 +7001,12 @@ backdrop-filter: blur(4px);
           "  v_fade = u_fade.y > u_fade.x ? (1.0 - 0.82 * smoothstep(u_fade.x, u_fade.y, length(a_pos.xy - u_camMerc))) : 1.0;" +
           "  vec4 cA = u_matrix * vec4(a_pos.x, a_pos.y, a_pos.z - u_zOff, 1.0);" +
           "  vec4 cB = u_matrix * vec4(a_other.x, a_other.y, a_other.z - u_zOff, 1.0);" +
-          "  if (cB.w < 0.001) { float t = (cA.w - 0.001) / max(cA.w - cB.w, 0.0001); cB = mix(cA, cB, clamp(t, 0.0, 1.0)); }" +
-          "  float wSafe = max(cA.w, 0.001);" +
+          "  if (cA.w < 0.0005 && cB.w < 0.0005) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }" +
+          "  if (cA.w < 0.0005) { float t = (0.0005 - cA.w) / max(cB.w - cA.w, 0.00001); cA = mix(cA, cB, clamp(t, 0.0, 1.0)); }" +
+          "  if (cB.w < 0.0005) { float t = (0.0005 - cB.w) / max(cA.w - cB.w, 0.00001); cB = mix(cB, cA, clamp(t, 0.0, 1.0)); }" +
+          "  float wSafe = max(cA.w, 0.0005);" +
           "  vec2 nA = cA.xy / wSafe;" +
-          "  vec2 nB = cB.xy / max(cB.w, 0.001);" +
+          "  vec2 nB = cB.xy / max(cB.w, 0.0005);" +
           "  vec2 d = (nB - nA) * u_vp;" +
           "  float l = length(d);" +
           "  vec2 perp = l > 0.0001 ? vec2(-d.y, d.x) / l : vec2(0.0, 1.0);" +
@@ -6991,10 +7051,12 @@ backdrop-filter: blur(4px);
           "  v_col = a_col; v_side = abs(a_side) > 1.5 ? -sgn : sgn; v_core = u_width / max(totalW, 0.001);" +
           "  vec4 cA = u_matrix * vec4(a_pos.x, a_pos.y, a_pos.z - u_zOff, 1.0);" +
           "  vec4 cB = u_matrix * vec4(a_other.x, a_other.y, a_other.z - u_zOff, 1.0);" +
-          "  if (cB.w < 0.001) { float t = (cA.w - 0.001) / max(cA.w - cB.w, 0.0001); cB = mix(cA, cB, clamp(t, 0.0, 1.0)); }" +
-          "  float wSafe = max(cA.w, 0.001);" +
+          "  if (cA.w < 0.0005 && cB.w < 0.0005) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }" +
+          "  if (cA.w < 0.0005) { float t = (0.0005 - cA.w) / max(cB.w - cA.w, 0.00001); cA = mix(cA, cB, clamp(t, 0.0, 1.0)); }" +
+          "  if (cB.w < 0.0005) { float t = (0.0005 - cB.w) / max(cA.w - cB.w, 0.00001); cB = mix(cB, cA, clamp(t, 0.0, 1.0)); }" +
+          "  float wSafe = max(cA.w, 0.0005);" +
           "  vec2 nA = cA.xy / wSafe;" +
-          "  vec2 nB = cB.xy / max(cB.w, 0.001);" +
+          "  vec2 nB = cB.xy / max(cB.w, 0.0005);" +
           "  vec2 d = (nB - nA) * u_vp;" +
           "  float l = length(d);" +
           "  vec2 perp = l > 0.0001 ? vec2(-d.y, d.x) / l : vec2(0.0, 1.0);" +
@@ -7265,7 +7327,12 @@ backdrop-filter: blur(4px);
           const dKm = Math.hypot((midLng - pLng) * kx, midLat - pLat) * 111.32;
           if (dKm > maxKm) continue;
           const z1 = terrainAt3d(lat1, lng1), z2 = terrainAt3d(lat2, lng2);
-          if (z1 == null || z2 == null) { missingDem++; continue; }
+          const hasOff1 = typeof s[0][2] === "number" && isFinite(s[0][2]);
+          const hasOff2 = typeof s[1][2] === "number" && isFinite(s[1][2]);
+          if (z1 == null || z2 == null) {
+            missingDem++;
+            if (!hasOff1 || !hasOff2) continue;
+          }
 
           // INF-14: endpoint cable height = official BAZL point-part top elevation (m AMSL LN02), s[k][2].
           // s[2] (max height AGL of the span, anywhere along it) is NEVER used as endpoint mast height.
@@ -7273,6 +7340,7 @@ backdrop-filter: blur(4px);
           const endAlt = (e, z) => {
             const el = e[2], hm = e[3];
             if (typeof el === "number" && isFinite(el)) {
+              if (z == null) return el;
               if (typeof hm === "number" && isFinite(hm)) return Math.max(el, z + 1); // official mast/station top
               return Math.max(el, z + 0.5); // BAZL gives no mast height: official elevation ~ anchor at ground
             }
@@ -7284,26 +7352,34 @@ backdrop-filter: blur(4px);
           const sagMax = Math.min(spanM * 0.025, 18);
           const segs = Math.max(4, Math.min(24, Math.ceil(spanM / 40)));
           let prev = merc(lng1, lat1, a1);
-          noteEnd(lat1, lng1, z1, a1);
-          noteEnd(lat2, lng2, z2, a2);
-          let prevG = merc(lng1, lat1, z1 + 2.0);
+          if (z1 != null) noteEnd(lat1, lng1, z1, a1);
+          if (z2 != null) noteEnd(lat2, lng2, z2, a2);
+          const hasBothZ = z1 != null && z2 != null;
+          let prevG = hasBothZ ? merc(lng1, lat1, z1 + 2.0) : null;
           for (let k = 1; k <= segs; k++) {
             const t = k / segs;
             const la = lat1 + (lat2 - lat1) * t;
             const lo = lng1 + (lng2 - lng1) * t;
             const sag = sagMax * 4 * t * (1 - t);
             let z = a1 + (a2 - a1) * t - sag;
-            if (k < segs) { const gm = terrainAt3d(la, lo); if (gm != null && gm > 150 && z < gm + 3) { z = gm + 3; lifted++; } }
+            const gm = terrainAt3d(la, lo);
+            if (k < segs && gm != null && gm > 150 && z < gm + 4) { z = gm + 4; lifted++; }
             const pt = merc(lo, la, z);
             pushRibbonSeg(out, prev, pt);
             prev = pt;
-            const gmS = terrainAt3d(la, lo);
-            const gAlt = (gmS != null ? gmS : z1 + (z2 - z1) * t) + 2.0;
-            const gp = merc(lo, la, gAlt);
-            pushRibbonSeg(sout, prevG, gp);
-            prevG = gp;
+            if (hasBothZ) {
+              const gAlt = (gm != null ? gm : z1 + (z2 - z1) * t) + 2.0;
+              const gp = merc(lo, la, gAlt);
+              pushRibbonSeg(sout, prevG, gp);
+              prevG = gp;
+            }
           }
           drawn++;
+        }
+        // Never replace a fuller cable VBO with fewer spans when pilot hasn't moved far (prevents DEM-eviction pop-out)
+        if (this.cAnchor && drawn < prevDrawn) {
+          const distA = Math.hypot((pLng - this.cAnchor[0]) * kx, pLat - this.cAnchor[1]) * 111320;
+          if (distA < 2500) return false;
         }
         const ca = new Float32Array(out);
         gl.bindBuffer(gl.ARRAY_BUFFER, this.cbuf);
@@ -7502,7 +7578,7 @@ backdrop-filter: blur(4px);
 
           // Ground-projection shadow directly beneath the cable
           if (this.cscount) {
-            gl.uniform1f(this.uZBiasR, 0.00018);
+            gl.uniform1f(this.uZBiasR, 0.00075);
             gl.bindBuffer(gl.ARRAY_BUFFER, this.csbuf);
             gl.vertexAttribPointer(this.rPos, 3, gl.FLOAT, false, 28, 0);
             gl.vertexAttribPointer(this.rOther, 3, gl.FLOAT, false, 28, 12);
@@ -7513,7 +7589,7 @@ backdrop-filter: blur(4px);
           }
           // Vertical masts from terrain up to the cable at each end point
           if (this.cmcount) {
-            gl.uniform1f(this.uZBiasR, 0.00009);
+            gl.uniform1f(this.uZBiasR, 0.00040);
             gl.bindBuffer(gl.ARRAY_BUFFER, this.cmbuf);
             gl.vertexAttribPointer(this.rPos, 3, gl.FLOAT, false, 28, 0);
             gl.vertexAttribPointer(this.rOther, 3, gl.FLOAT, false, 28, 12);
@@ -7524,7 +7600,7 @@ backdrop-filter: blur(4px);
           }
           // Crisp anti-aliased red cable ribbon (exact official BAZL 3D endpoints)
           if (this.ccount) {
-            gl.uniform1f(this.uZBiasR, 0.00009);
+            gl.uniform1f(this.uZBiasR, 0.00055);
             gl.bindBuffer(gl.ARRAY_BUFFER, this.cbuf);
             gl.vertexAttribPointer(this.rPos, 3, gl.FLOAT, false, 28, 0);
             gl.vertexAttribPointer(this.rOther, 3, gl.FLOAT, false, 28, 12);
@@ -7743,12 +7819,14 @@ backdrop-filter: blur(4px);
       if (!is3d) return;
       const dt = Math.min(0.08, (now - lastT) / 1000); lastT = now;
       const t = targetPose();
-      const k = 1 - Math.exp(-9 * dt);
-      cur.lat += (t.lat - cur.lat) * k;
-      cur.lng += (t.lng - cur.lng) * k;
-      cur.alt += (t.alt - cur.alt) * k;
-      cur.hdg = angLerp(cur.hdg, t.hdg, k);
-      cur.tilt += (t.tilt - cur.tilt) * k;
+      const kPos = 1 - Math.exp(-16 * dt);
+      const kHdg = 1 - Math.exp(-22 * dt);
+      const prevLat = cur.lat, prevLng = cur.lng;
+      cur.lat += (t.lat - cur.lat) * kPos;
+      cur.lng += (t.lng - cur.lng) * kPos;
+      cur.alt += (t.alt - cur.alt) * kPos;
+      cur.hdg = angLerp(cur.hdg, t.hdg, kHdg);
+      cur.tilt += (t.tilt - cur.tilt) * kPos;
 
       scene3dLayer.pilotAlt = cur.alt;
       const camKey = cur.lat.toFixed(6) + "|" + cur.lng.toFixed(6) + "|" + cur.alt.toFixed(1) + "|" + cur.hdg.toFixed(2) + "|" + cur.tilt.toFixed(2);
@@ -7756,7 +7834,7 @@ backdrop-filter: blur(4px);
         lastCamKey = camKey;
         lastCamMoveMs = now;
         placeCamera3d(cur.lat, cur.lng, cur.alt, cur.hdg, cur.tilt);
-        scene3dLayer.rebuildCables(false);
+        if (cur.lat !== prevLat || cur.lng !== prevLng) scene3dLayer.rebuildCables(false);
         updateBuddies3dHud(false);
       }
 
@@ -7806,7 +7884,7 @@ backdrop-filter: blur(4px);
       window.__is3dMode = true;
       if (btn3d) btn3d.classList.add("on");
 
-      saved2d = { center: map.getCenter(), zoom: map.getZoom(), bearing: map.getBearing() };
+      saved2d = { center: map.getCenter(), zoom: map.getZoom(), bearing: map.getBearing(), fov: map.transform.fov || 36.86989764584402 };
 
       if (!map.getSource("terrain-dem")) {
         map.addSource("terrain-dem", {
@@ -7822,7 +7900,8 @@ backdrop-filter: blur(4px);
         layerAdded = true;
       }
 
-      map.setMaxPitch(76);
+      map.setMaxPitch(84);
+      map.transform.fov = FOV3D_DEG;
       map.setTerrain({ source: "terrain-dem", exaggeration: 1.0 });
       try {
         map.setSky({
@@ -7859,7 +7938,7 @@ backdrop-filter: blur(4px);
       map.triggerRepaint();
       setTimeout(() => updateBuddies3dHud(true), 80);
 
-      if (gpsWatchId == null && !overridePose) {
+      if (gpsWatchId == null && !gpsPausedForBle && !bleFresh() && !overridePose) {
         try { startGps(true); } catch (_) {}
       }
       kick3d();
@@ -7878,6 +7957,7 @@ backdrop-filter: blur(4px);
       try { map.setTerrain(null); } catch (_) {}
       try { map.setSky({}); } catch (_) {}
       map.setMaxPitch(0);
+      map.transform.fov = (saved2d && saved2d.fov) ? saved2d.fov : 36.86989764584402;
 
       syncLayersFor3d(false);
       setMapInteractions(true);
@@ -8040,6 +8120,7 @@ backdrop-filter: blur(4px);
         let swReloading = false;
         navigator.serviceWorker.addEventListener("controllerchange", () => {
           if (!hadSwController || swReloading) return; // first install never reloads
+          if (bleConnected || gpsWanted || (liveTrackPts && liveTrackPts.length > 0)) return; // never reload mid-flight!
           swReloading = true;
           location.reload();
         });
