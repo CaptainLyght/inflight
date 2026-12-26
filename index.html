@@ -2208,7 +2208,7 @@ backdrop-filter: blur(4px);
   let activePopup = null;
   let currentBase = "sat";
   let bazlEnabled = true;
-  let kk7Enabled = false;
+  let kk7Enabled = true;
   let landingsEnabled = true;
   let windEnabled = true;
   let airspaceEnabled = true;
@@ -2280,7 +2280,7 @@ backdrop-filter: blur(4px);
       "ch-sat": {
         type: "raster",
         tiles: ["https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.swissimage/default/current/3857/{z}/{x}/{y}.jpeg"],
-        tileSize: 256,
+        tileSize: 128,
         bounds: [5.85, 45.75, 10.60, 47.88],
         maxzoom: 19
       },
@@ -2311,7 +2311,7 @@ backdrop-filter: blur(4px);
       { id: "ch-sat-layer", type: "raster", source: "ch-sat", layout: { visibility: "visible" }, paint: { "raster-fade-duration": 0 } },
       { id: "world-topo-layer", type: "raster", source: "world-topo", layout: { visibility: "none" }, paint: { "raster-fade-duration": 0 } },
       { id: "ch-topo-layer", type: "raster", source: "ch-topo", layout: { visibility: "none" }, paint: { "raster-fade-duration": 0 } },
-      { id: "kk7-layer", type: "raster", source: "kk7-thermal", layout: { visibility: "none" }, paint: { "raster-opacity": 0.64, "raster-fade-duration": 0 } }
+      { id: "kk7-layer", type: "raster", source: "kk7-thermal", layout: { visibility: "visible" }, paint: { "raster-opacity": 0.8, "raster-fade-duration": 0 } }
     ]
   };
 
@@ -2319,7 +2319,7 @@ backdrop-filter: blur(4px);
     container: "map",
     style: MAP_STYLE,
     center: [7.8632, 46.6863],
-    zoom: 13.2,
+    zoom: 14.0,
     minZoom: 5,
     maxZoom: 19,
     maxPitch: 0,
@@ -3824,7 +3824,7 @@ backdrop-filter: blur(4px);
   }
   function markUserZoomAway() {
     if (!ownPosKnown()) return;
-    if (followZoomRef == null) followZoomRef = 13.5;
+    if (followZoomRef == null) followZoomRef = 14.0;
     syncRecenterButton();
   }
   window.__syncRecenterButton = syncRecenterButton;
@@ -4257,7 +4257,7 @@ backdrop-filter: blur(4px);
       if (firstCenterPending) {
         // v5.0.5: very first fix after start -> jump straight onto the user incl. follow zoom (1 tap on 🎯)
         firstCenterPending = false;
-        map.easeTo({ center: [lon, lat], zoom: Math.max(map.getZoom(), 13.5), duration: 300, essential: true });
+        map.easeTo({ center: [lon, lat], zoom: Math.max(map.getZoom(), 14.0), duration: 300, essential: true });
       } else {
         map.easeTo({ center: [lon, lat], duration: 280, essential: true });
       }
@@ -4994,7 +4994,7 @@ backdrop-filter: blur(4px);
       return;
     }
     if (target) {
-      map.easeTo({ center: [target[1], target[0]], zoom: Math.max(map.getZoom(), 13.5), duration: 280, essential: true });
+      map.easeTo({ center: [target[1], target[0]], zoom: Math.max(map.getZoom(), 14.0), duration: 280, essential: true });
     } else if (gpsWatchId == null) {
       startGps();
     }
@@ -7134,6 +7134,10 @@ backdrop-filter: blur(4px);
           "  v_fade = u_fade.y > u_fade.x ? (1.0 - 0.82 * smoothstep(u_fade.x, u_fade.y, length(a_pos.xy - u_camMerc))) : 1.0;" +
           "  vec4 cA = u_matrix * vec4(a_pos.x, a_pos.y, a_pos.z - u_zOff, 1.0);" +
           "  vec4 cB = u_matrix * vec4(a_other.x, a_other.y, a_other.z - u_zOff, 1.0);" +
+          "  float nA0 = cA.z + cA.w; float nB0 = cB.z + cB.w;" +
+          "  if (nA0 < 0.0005 && nB0 < 0.0005) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }" +
+          "  if (nA0 < 0.0005) { float tnA = (0.0005 - nA0) / max(nB0 - nA0, 0.00001); cA = mix(cA, cB, clamp(tnA, 0.0, 1.0)); }" +
+          "  if (nB0 < 0.0005) { float tnB = (0.0005 - nB0) / max(nA0 - nB0, 0.00001); cB = mix(cB, cA, clamp(tnB, 0.0, 1.0)); }" +
           "  if (cA.w < 0.0005 && cB.w < 0.0005) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }" +
           "  if (cA.w < 0.0005) { float t = (0.0005 - cA.w) / max(cB.w - cA.w, 0.00001); cA = mix(cA, cB, clamp(t, 0.0, 1.0)); }" +
           "  if (cB.w < 0.0005) { float t = (0.0005 - cB.w) / max(cA.w - cB.w, 0.00001); cB = mix(cB, cA, clamp(t, 0.0, 1.0)); }" +
@@ -7184,6 +7188,10 @@ backdrop-filter: blur(4px);
           "  v_col = a_col; v_side = abs(a_side) > 1.5 ? -sgn : sgn; v_core = u_width / max(totalW, 0.001);" +
           "  vec4 cA = u_matrix * vec4(a_pos.x, a_pos.y, a_pos.z - u_zOff, 1.0);" +
           "  vec4 cB = u_matrix * vec4(a_other.x, a_other.y, a_other.z - u_zOff, 1.0);" +
+          "  float nA0 = cA.z + cA.w; float nB0 = cB.z + cB.w;" +
+          "  if (nA0 < 0.0005 && nB0 < 0.0005) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }" +
+          "  if (nA0 < 0.0005) { float tnA = (0.0005 - nA0) / max(nB0 - nA0, 0.00001); cA = mix(cA, cB, clamp(tnA, 0.0, 1.0)); }" +
+          "  if (nB0 < 0.0005) { float tnB = (0.0005 - nB0) / max(nA0 - nB0, 0.00001); cB = mix(cB, cA, clamp(tnB, 0.0, 1.0)); }" +
           "  if (cA.w < 0.0005 && cB.w < 0.0005) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }" +
           "  if (cA.w < 0.0005) { float t = (0.0005 - cA.w) / max(cB.w - cA.w, 0.00001); cA = mix(cA, cB, clamp(t, 0.0, 1.0)); }" +
           "  if (cB.w < 0.0005) { float t = (0.0005 - cB.w) / max(cA.w - cB.w, 0.00001); cB = mix(cB, cA, clamp(t, 0.0, 1.0)); }" +
@@ -8171,7 +8179,7 @@ backdrop-filter: blur(4px);
       const zi = document.getElementById("btnZoomIn");
       if (zi && zi.parentElement) zi.parentElement.style.display = "";
 
-      const dst = saved2d || { center: [cur.lng, cur.lat], zoom: 13.2, bearing: 0 };
+      const dst = saved2d || { center: [cur.lng, cur.lat], zoom: 14.0, bearing: 0 };
       map.easeTo({ center: dst.center, zoom: dst.zoom, bearing: dst.bearing, pitch: 0, duration: 280, essential: true });
       saved2d = null;
     }
