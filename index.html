@@ -4237,13 +4237,40 @@ backdrop-filter: blur(4px);
                  pLat: null, pLon: null, pend: null, hAcc: null, alt: null, P: 0, altT: 0, altRej: 0, accepted: 0, rejected: 0 };
   function gpsResetFilter() {
     GPSF.lock = false; GPSF.pLat = null; GPSF.pLon = null; GPSF.pend = null; GPSF.rejects = 0; GPSF.hAcc = null;
-    GPSF.alt = null; GPSF.vel = 0; GPSF.P = 0; GPSF.Pv = 0; GPSF.Pvv = 4; GPSF.altT = 0; GPSF.altRej = 0;
+    GPSF.alt = null; GPSF.vel = 0; GPSF.P = 0; GPSF.Pv = 0; GPSF.Pvv = 4; GPSF.altT = 0; GPSF.altRej = 0; GPSF.altWeak = false;
+    GPSF.goodAcc = null; GPSF.goodT = 0;
   }
   // 2-state (altitude + vertical speed) Kalman: tracks steady climb/sink without lag; sigma = sqrt(P_alt) is honest
+  // INF-23: vertical accuracy usable only if a real positive value <= 40 m (iOS reports null / -1 / up to 300 m when weak)
+  function vAccGood(va) { return va != null && isFinite(va) && va > 0 && va <= 40; }
   function gpsAltKalman(z, va, hAcc, t) {
     if (z == null || !isFinite(z)) return;
-    const sig = (va != null && isFinite(va) && va > 0) ? va : ((hAcc != null && isFinite(hAcc) && hAcc > 0) ? Math.max(6, 1.5 * hAcc) : 15);
-    if (GPSF.alt == null) { GPSF.alt = z; GPSF.vel = 0; GPSF.P = sig * sig; GPSF.Pv = 0; GPSF.Pvv = 4; GPSF.altT = t; GPSF.altRej = 0; return; }
+    const vGood = vAccGood(va);
+    if (GPSF.alt == null) {
+      const sig0 = vGood ? va : 15;
+      GPSF.alt = z; GPSF.vel = 0; GPSF.P = sig0 * sig0; GPSF.Pv = 0; GPSF.Pvv = 4; GPSF.altT = t; GPSF.altRej = 0;
+      GPSF.altWeak = !vGood; GPSF.altWeakT = t;
+      return;
+    }
+    if (!vGood) {
+      // weak vertical fix never overwrites a trustworthy altitude; if our altitude itself came from a weak fix,
+      // follow only vertically plausible changes (slowly).
+      if (GPSF.altWeak) {
+        const dtW = Math.max(0.25, (t - GPSF.altT) / 1000);
+        if (Math.abs(z - GPSF.alt) / dtW <= 25) { GPSF.alt = GPSF.alt + 0.3 * (z - GPSF.alt); GPSF.vel = 0; }
+        else GPSF.rejected++;
+        GPSF.altT = t;
+      } else {
+        GPSF.rejected++;
+      }
+      return;
+    }
+    if (GPSF.altWeak) {
+      // first trustworthy vertical fix replaces a weak initial altitude 1:1
+      GPSF.alt = z; GPSF.vel = 0; GPSF.P = va * va; GPSF.Pv = 0; GPSF.Pvv = 4; GPSF.altT = t; GPSF.altRej = 0; GPSF.altWeak = false;
+      return;
+    }
+    const sig = va;
     const dt = Math.max(0.25, (t - GPSF.altT) / 1000);
     // predict
     const xp = GPSF.alt + GPSF.vel * dt;
@@ -4252,12 +4279,13 @@ backdrop-filter: blur(4px);
     let P01 = GPSF.Pv + dt * GPSF.Pvv + q * dt * dt * dt / 2;
     let P11 = GPSF.Pvv + q * dt * dt;
     const innov = z - xp;
-    const wild = Math.abs(innov) / dt > 25 || (va != null && isFinite(va) && va > 40);
-    if (wild && GPSF.altRej < 3) { // isolated altitude spike -> ignore measurement, keep prediction
+    // INF-23: impossible vertical jump (> 25 m/s) is ALWAYS ignored (never adopted after 3 repeats)
+    if (Math.abs(innov) / dt > 25) {
       GPSF.altRej++; GPSF.rejected++;
       GPSF.alt = xp; GPSF.P = P00; GPSF.Pv = P01; GPSF.Pvv = P11; GPSF.altT = t; return;
     }
     GPSF.altRej = 0;
+    const wild = false;
     const R = sig * sig;
     const S = P00 + R;
     const K0 = P00 / S, K1 = P01 / S;
@@ -4277,20 +4305,34 @@ backdrop-filter: blur(4px);
     if (!GPSF.lock) {
       GPSF.lock = true; GPSF.lat = lat; GPSF.lon = lon; GPSF.rawLat = lat; GPSF.rawLon = lon; GPSF.t = t; GPSF.rejects = 0;
       GPSF.hAcc = acc; GPSF.pend = null;
+      if (acc != null && acc <= 25) { GPSF.goodAcc = acc; GPSF.goodT = t; }
       return { lat, lon, t, hAcc, first: true, snap: false };
     }
     const prevAcc = GPSF.hAcc;
     const dtRaw = (t - GPSF.t) / 1000;
     const dt = Math.max(0.25, dtRaw);
     const d = distMeters([GPSF.rawLat, GPSF.rawLon], [lat, lon]);
+    const markGood = (a, tt) => { if (a != null && a <= 25) { GPSF.goodAcc = a; GPSF.goodT = tt; } };
     const snapNow = (why) => {
       GPSF.lat = lat; GPSF.lon = lon; GPSF.rawLat = lat; GPSF.rawLon = lon; GPSF.t = t; GPSF.rejects = 0; GPSF.pend = null; GPSF.pLat = null;
       if (acc != null) GPSF.hAcc = acc;
       GPSF.accepted++;
       return { lat, lon, t, hAcc, snap: !!why };
     };
+    // INF-23: iOS alternates good GPS (3-15 m) with Wi-Fi/cell fixes (40-300 m). Within 15 s of a good GPS fix
+    // (<= 25 m) any clearly worse fix is ignored -> marker and track never bounce back and forth.
+    if (acc != null && GPSF.goodAcc != null && GPSF.goodT && (t - GPSF.goodT) <= 15000 && (t - GPSF.goodT) >= 0 &&
+        acc > Math.max(30, GPSF.goodAcc * 2.5)) {
+      GPSF.rejected++;
+      return null;
+    }
+    const snapFromCoarse = acc != null && prevAcc != null && prevAcc > 40 && acc <= 20;
     // Accuracy-aware snap: new fix clearly better than the current anchor -> always accept, never treat as teleport
-    if (acc != null && prevAcc != null && ((prevAcc > 35 && acc <= 35) || (acc <= 35 && acc < prevAcc * 0.55))) return snapNow(true);
+    if (snapFromCoarse || (acc != null && prevAcc != null && ((prevAcc > 35 && acc <= 35) || (acc <= 35 && acc < prevAcc * 0.55)))) {
+      const r = snapNow(true); markGood(acc, t); return r;
+    }
+    // INF-23: physically impossible teleport (> 75 m/s) between consecutive fixes
+    if (dtRaw > 0 && dtRaw <= 20 && d / dtRaw > 75 && GPSF.rejects < 3) { GPSF.rejects++; GPSF.rejected++; return null; }
     // Only truly wild fixes are dropped, and only while we hold a good lock; max 3 in a row
     // INF-22: coarse cell/Wi-Fi fix (> 120 m) never moves marker/track while a better fix (<= 120 m) is held
     if (acc != null && acc > 120 && prevAcc != null && prevAcc <= 120 && GPSF.rejects < 3) { GPSF.rejects++; GPSF.rejected++; return null; }
@@ -4312,10 +4354,15 @@ backdrop-filter: blur(4px);
     GPSF.lon = (a >= 1) ? lon : GPSF.lon + a * (lon - GPSF.lon);
     GPSF.rawLat = lat; GPSF.rawLon = lon; GPSF.t = t; GPSF.accepted++;
     if (acc != null) GPSF.hAcc = acc;
+    markGood(acc, t);
     return { lat: GPSF.lat, lon: GPSF.lon, t, hAcc, snap: false };
   }
+  let lastFixTs = 0;
   function handleGpsFix(c, fixTs) {
         const t = fixTs || Date.now();
+        // INF-23: never accept an older or duplicate timestamp (cached / out-of-order fixes)
+        if (fixTs && isFinite(fixTs) && lastFixTs && fixTs <= lastFixTs) { GPSF.rejected++; return false; }
+        if (fixTs && isFinite(fixTs)) lastFixTs = fixTs;
         const fp = gpsFilterPos(c.latitude, c.longitude, c.accuracy, t);
         gpsAltKalman(c.altitude, c.altitudeAccuracy, c.accuracy, t);
         if (!fp) return false;
