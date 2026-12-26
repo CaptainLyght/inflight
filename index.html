@@ -2021,7 +2021,8 @@ backdrop-filter: blur(4px);
     <button id="btnTrackClear" class="util-mini-btn" type="button">🗑️ Track</button>
     
   </div>
-  <div class="open-data-attr" style="margin-top:8px;font-size:9.5px;color:#64748b;text-align:center;line-height:1.35;">
+  <div id="bleDebugLine" style="margin-top:6px;font-size:10px;color:#94a3b8;text-align:center;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;">BLE: nicht verbunden</div>
+  <div class="open-data-attr" style="margin-top:6px;font-size:9.5px;color:#64748b;text-align:center;line-height:1.35;">
     Daten: © swisstopo · BAZL · OpenStreetMap · Esri · kk7 · OGN — Kein Ersatz für offizielle Luftfahrtkarten.
   </div>
 </div>
@@ -4423,7 +4424,9 @@ backdrop-filter: blur(4px);
           lastHeading = hdg;
           if (typeof window.__applyHeadingRotation === "function") window.__applyHeadingRotation(hdg);
         }
-        const altOut = GPSF.alt != null ? GPSF.alt : c.altitude;
+        const altOut = bleSource
+          ? ((c.altitude != null && isFinite(c.altitude)) ? c.altitude : bleHeldAlt())
+          : (GPSF.alt != null ? GPSF.alt : c.altitude);
         // honest accuracy shown in the HOHE badge: filtered vertical Kalman sigma if altitude exists, else horizontal
         const hA = (c.accuracy != null && isFinite(c.accuracy)) ? c.accuracy : null;
         const acc = (hA != null && hA > 1000) ? "GPS ungenau"
@@ -4446,30 +4449,29 @@ backdrop-filter: blur(4px);
   // Feeds XC Tracer GPS position, baro altitude, ground speed and heading into the existing map / track / bottom bar.
   let bleConnected = false, bleConnecting = false, bleWanted = false, bleDevice = null, bleChar = null;
   let lastBleFixAt = 0, bleBaroAlt = null, bleBaroAltAt = 0, bleBatt = null, bleBuf = "";
-  // QNH calibration: $LXWP0/$LK8EX1 send STD pressure altitude (1013.25 hPa); $GPGGA/$XCTRC carry true AMSL altitude
+  // 1:1 Vario altitude: ALWAYS use true AMSL from $GPGGA/$GNGGA (f[9]) or $XCTRC (f[10]); NEVER feed baro STD ($LXWP0/$LK8EX1) into altitude
   let bleBaroStd = null, bleBaroStdAt = 0, bleQnhOffset = null, bleLastAlt = null, bleLastAltAt = 0;
+  let bleLastSentenceType = "", bleLastRawAlt = null;
   let bleRmc = null; // last RMC speed/course for GGA sentences
-  let lastBleSpeedMs = null, lastBleSpeedAt = 0; // preserve last valid BLE speed for 5 s to prevent 0 <-> - HUD flicker
+  let lastBleSpeedMs = null, lastBleSpeedAt = 0; // preserve last valid BLE speed for 6 s to prevent 0 <-> - HUD flicker
   let gpsPausedForBle = false, bleWatchdogTimer = null;
   const BLE_HM10_SVC = "0000ffe0-0000-1000-8000-00805f9b34fb";
   const BLE_HM10_CHR = "0000ffe1-0000-1000-8000-00805f9b34fb";
   const BLE_NUS_SVC = "6e400001-b5a3-f393-e0a9-e50e24dcca9e";
   const BLE_NUS_TX = "6e400003-b5a3-f393-e0a9-e50e24dcca9e";
   const bleDecoder = new TextDecoder("utf-8");
-  function bleFresh() { return bleConnected && lastBleFixAt > 0 && (Date.now() - lastBleFixAt) < 4000; }
-  function bleBaroFresh() { return bleBaroStd != null && isFinite(bleBaroStd) && (Date.now() - bleBaroStdAt) < 5000; }
-  function bleStdFresh() { return bleBaroFresh(); }
-  function bleStoreStd(std) { bleBaroStd = std; bleBaroStdAt = Date.now(); bleBaroAlt = std; bleBaroAltAt = bleBaroStdAt; }
-  // calibrated baro altitude (STD + QNH offset), only if the QNH offset is known from a true AMSL fix
-  function bleCalBaroAlt() { return (bleStdFresh() && bleQnhOffset != null) ? bleBaroStd + bleQnhOffset : null; }
-  function bleHeldAlt() { return (bleLastAlt != null && (Date.now() - bleLastAltAt) < 5000) ? bleLastAlt : null; }
-  function bleCalibrateQnh(trueAlt) {
-    if (!bleStdFresh()) return;
-    const off = trueAlt - bleBaroStd;
-    if (bleQnhOffset == null) bleQnhOffset = off;
-    else bleQnhOffset += 0.05 * (off - bleQnhOffset);
+  function bleFresh() { return bleConnected && lastBleFixAt > 0 && (Date.now() - lastBleFixAt) < 6000; }
+  function bleHeldAlt() { return (bleLastAlt != null && (Date.now() - bleLastAltAt) < 10000) ? bleLastAlt : null; }
+  function bleUpdateDebug(type, rawAlt) {
+    bleLastSentenceType = type || "";
+    bleLastRawAlt = (rawAlt != null && isFinite(rawAlt)) ? Math.round(rawAlt) : null;
+    const el = document.getElementById("bleDebugLine");
+    if (!el) return;
+    if (!bleConnected && !type) { el.textContent = "BLE: nicht verbunden"; return; }
+    const altTxt = bleLastRawAlt != null ? (bleLastRawAlt + "m") : "—";
+    const heldTxt = bleLastAlt != null ? (" · Vario " + Math.round(bleLastAlt) + "m") : "";
+    el.textContent = "BLE: $" + bleLastSentenceType + " " + altTxt + heldTxt;
   }
-  function bleIsaAlt(hpa) { return 44330 * (1 - Math.pow(hpa / 1013.25, 0.1903)); }
   function bleNum(v) { if (v == null) return null; v = String(v).trim(); if (v === "") return null; const n = Number(v); return isFinite(n) ? n : null; }
   function bleChecksumOk(line) {
     const star = line.lastIndexOf("*");
@@ -4500,8 +4502,9 @@ backdrop-filter: blur(4px);
     gpsPausedForBle = true;
     if (!bleWatchdogTimer) {
       bleWatchdogTimer = setInterval(() => {
+        setBleButtonState();
         if (!gpsPausedForBle) { clearInterval(bleWatchdogTimer); bleWatchdogTimer = null; return; }
-        if (!bleConnected || !lastBleFixAt || (Date.now() - lastBleFixAt) > 5000) {
+        if (!bleConnected || !lastBleFixAt || (Date.now() - lastBleFixAt) > 7000) {
           resumeIphoneGpsFromBle();
         }
       }, 2000);
@@ -4546,55 +4549,44 @@ backdrop-filter: blur(4px);
     const f = body.split(",");
     const type = f[0].slice(1).toUpperCase();
     if (type === "XCTRC") {
+      // $XCTRC,YYYY,MM,DD,HH,MM,SS,SS,Lat,Lon,Alt,SOG,COG,Climb,WindSpd,WindDir,RawPressure,Battery*CS
       const lat = bleNum(f[8]), lon = bleNum(f[9]);
-      let alt = bleNum(f[10]); // true AMSL altitude from the XC Tracer
-      if (alt != null) {
-        bleCalibrateQnh(alt);
-      } else {
-        const p = bleNum(f[17]);
-        if (p != null && p > 100 && p < 1200) {
-          bleStoreStd(bleIsaAlt(p)); // ISA pressure altitude = STD
-          alt = bleCalBaroAlt();
-          if (alt == null) alt = bleHeldAlt();
-        }
-      }
+      let alt = bleNum(f[10]); // true AMSL altitude 1:1 from XC Tracer (never baro STD)
       if (alt != null) { bleLastAlt = alt; bleLastAltAt = Date.now(); }
       else alt = bleHeldAlt();
-      const b = bleNum(f[18]);
+      const b = bleNum(f.length >= 19 ? f[18] : f[17]);
       if (b != null && b >= 0 && b <= 100) bleBatt = Math.round(b);
+      bleUpdateDebug("XCTRC", alt);
       if (lat == null || lon == null || lat === 0 || lon === 0) return false;
       return bleFeedFix(lat, lon, alt, bleNum(f[11]), bleNum(f[12]));
     }
     if (type === "LXWP0") {
-      const a = bleNum(f[3]); // STD pressure altitude (1013.25 hPa), NOT true AMSL
-      if (a != null) { bleStoreStd(a); return true; }
+      // Ignore barometric STD pressure altitude (1013.25 hPa) — NEVER feed into displayed altitude
+      const a = bleNum(f[3]);
+      if (a != null) { bleBaroStd = a; bleBaroStdAt = Date.now(); bleUpdateDebug("LXWP0(ign)", a); return true; }
       return false;
     }
     if (type === "LK8EX1") {
-      const a = bleNum(f[2]); // STD pressure altitude
-      if (a != null && a !== 99999) { bleStoreStd(a); return true; }
-      const pa = bleNum(f[1]);
-      if (pa != null && pa > 10000 && pa < 120000) { bleStoreStd(bleIsaAlt(pa / 100)); return true; }
+      // Ignore barometric STD pressure altitude — NEVER feed into displayed altitude
+      const a = bleNum(f[2]);
+      if (a != null && a !== 99999) { bleBaroStd = a; bleBaroStdAt = Date.now(); bleUpdateDebug("LK8EX1(ign)", a); return true; }
       return false;
     }
     if (type === "GPGGA" || type === "GNGGA") {
       const q = bleNum(f[6]);
       if (q == null || q <= 0) return false;
       const lat = bleNmeaDeg(f[2], f[3]), lon = bleNmeaDeg(f[4], f[5]);
-      const gpsAlt = bleNum(f[9]); // true AMSL altitude (geoid)
+      const gpsAlt = bleNum(f[9]); // true geoid-corrected AMSL altitude 1:1 from XC Tracer
       let alt;
       if (gpsAlt != null) {
-        if (bleStdFresh()) {
-          bleCalibrateQnh(gpsAlt);
-          alt = bleBaroStd + bleQnhOffset; // == gpsAlt on first pair, then smooth baro locked to true AMSL/QNH
-        } else alt = gpsAlt;
+        alt = gpsAlt;
         bleLastAlt = alt; bleLastAltAt = Date.now();
       } else {
-        alt = bleCalBaroAlt();
-        if (alt == null) alt = bleHeldAlt();
+        alt = bleHeldAlt();
       }
-      const sog = bleRmc && (Date.now() - bleRmc.at) < 3000 ? bleRmc.sog : null;
-      const crs = bleRmc && (Date.now() - bleRmc.at) < 3000 ? bleRmc.crs : null;
+      bleUpdateDebug(type, alt);
+      const sog = bleRmc && (Date.now() - bleRmc.at) < 4000 ? bleRmc.sog : null;
+      const crs = bleRmc && (Date.now() - bleRmc.at) < 4000 ? bleRmc.crs : null;
       return bleFeedFix(lat, lon, alt, sog, crs);
     }
     if (type === "GPRMC" || type === "GNRMC") {
@@ -4604,8 +4596,8 @@ backdrop-filter: blur(4px);
       const sog = kn != null ? kn * 0.514444 : null;
       const crs = bleNum(f[8]);
       bleRmc = { sog, crs, at: Date.now() };
-      let alt = bleCalBaroAlt(); // never raw STD, never null while a true altitude is held
-      if (alt == null) alt = bleHeldAlt();
+      const alt = bleHeldAlt(); // hold last true AMSL altitude from $GPGGA/$XCTRC — never baro STD
+      bleUpdateDebug(type, alt);
       return bleFeedFix(lat, lon, alt, sog, crs);
     }
     return false;
@@ -4635,7 +4627,9 @@ backdrop-filter: blur(4px);
     if (!keepDevice) { bleDevice = null; bleWanted = false; }
     lastBleFixAt = 0; bleBaroAlt = null; bleBaroAltAt = 0; bleBatt = null; bleBuf = ""; bleRmc = null;
     bleBaroStd = null; bleBaroStdAt = 0; bleQnhOffset = null; bleLastAlt = null; bleLastAltAt = 0;
+    bleLastSentenceType = ""; bleLastRawAlt = null;
     lastBleSpeedMs = null; lastBleSpeedAt = 0;
+    bleUpdateDebug("", null);
     setBleButtonState();
   }
   async function bleAttachGatt(dev) {
@@ -6767,7 +6761,7 @@ backdrop-filter: blur(4px);
     let lastHudMs = 0;
     let overridePose = null; // only used by automated test hook __set3dPose
     let camGuardBusy = false, camGuardFixes = 0, camPlaced = null;
-    let camWant3d = null, camEyeFixes = 0;
+    let smoothCamAlt = null;
     const lastProjMatrix = new Float64Array(16);
     let hasProjMatrix = false;
     let lastZOff = 0;
@@ -6788,146 +6782,86 @@ backdrop-filter: blur(4px);
       } catch (_) { return null; }
     }
 
-    function placeCamera3d(lat, lng, altTrue, hdg, tilt) {
+    // Sample DEM under pilot AND in a short forward/side fan so soaring close to steep Alpine slopes NEVER clips into terrain/skirts
+    function sampleLocalDem3d(lat, lng, bearing) {
+      let maxDem = terrainAt3d(lat, lng);
+      const rays = [
+        [35, 0], [85, 0], [170, 0],
+        [45, -22], [45, 22],
+        [110, -22], [110, 22],
+        [35, -60], [35, 60]
+      ];
+      for (let i = 0; i < rays.length; i++) {
+        const p = destPoint(lat, lng, bearing + rays[i][1], rays[i][0]);
+        const g = terrainAt3d(p[0], p[1]);
+        if (g != null && (maxDem == null || g > maxDem)) maxDem = g;
+      }
+      return maxDem;
+    }
+
+    // Native MapLibre 4.7.1 camera placement: NEVER mutates tr.elevation, calls map.jumpTo ONCE per pose update.
+    // Smooths terrain-clearance altitude (fast smooth climb, gentle glide down) so 3D never clips AND never bounces up/down.
+    function placeCamera3d(lat, lng, altTrue, hdg, tilt, dtSec) {
       const tr = map.transform;
       if (Math.abs((tr.fov || 36.87) - FOV3D_DEG) > 0.1) tr.fov = FOV3D_DEG;
-      // Keep camera cleanly above DEM at pilot position so terrain mesh/skirt NEVER clips into the foreground
-      const gCam = terrainAt3d(lat, lng);
-      const alt = (gCam != null && gCam > 150) ? Math.max(altTrue, gCam + 25) : altTrue;
-      lastCamClamp = { trueAlt: Math.round(altTrue), camAlt: Math.round(alt), dem: gCam != null ? Math.round(gCam) : null };
-      const clampedTilt = Math.max(-55, Math.min(-6, tilt));
-      const pitch = Math.max(30, Math.min(82, 90 + clampedTilt));
       const bearing = ((hdg % 360) + 360) % 360;
+      const clampedTilt = Math.max(-55, Math.min(-7, tilt));
+      const desiredPitch = Math.max(30, Math.min(82, 90 + clampedTilt));
+
+      const maxLocalDem = sampleLocalDem3d(lat, lng, bearing);
+      const safeFloor = (maxLocalDem != null && maxLocalDem > 100) ? (maxLocalDem + 45) : altTrue;
+      const rawCamAlt = Math.max(altTrue, safeFloor);
+      if (smoothCamAlt == null || !isFinite(smoothCamAlt) || dtSec == null) {
+        smoothCamAlt = rawCamAlt;
+      } else {
+        const tau = rawCamAlt > smoothCamAlt ? 0.22 : 0.90; // responsive climb, gentle descent -> zero vertical bouncing
+        const k = 1 - Math.exp(-dtSec / tau);
+        smoothCamAlt += (rawCamAlt - smoothCamAlt) * k;
+        // Hard safety floor so near-plane can never slice into a sudden ridge
+        if (maxLocalDem != null && maxLocalDem > 100 && smoothCamAlt < maxLocalDem + 32) {
+          smoothCamAlt = maxLocalDem + 32;
+        }
+      }
+      const alt = smoothCamAlt;
+      lastCamClamp = { trueAlt: Math.round(altTrue), camAlt: Math.round(alt), dem: maxLocalDem != null ? Math.round(maxLocalDem) : null };
+
+      // Search along bearing for a ground look-at point whose natural terrain elevation gives ~78-82 deg pitch.
+      // CRITICAL: omit altitudeTo in calculateCameraOptionsFromTo so MapLibre anchors center on its own native terrain elevation
+      // (passing a mismatched altitudeTo shifts the camera vertically underground on jumpTo!).
+      const wantDownDeg = Math.max(8, 90 - desiredPitch);
+      const dists = [450, 750, 1100, 1600, 2300, 3200, 4400, 6000];
+      let bestPos = destPoint(lat, lng, bearing, 1600);
+      let bestErr = Infinity;
+      let foundGround = false;
+      for (let i = 0; i < dists.length; i++) {
+        const d = dists[i];
+        const p = destPoint(lat, lng, bearing, d);
+        const g = terrainAt3d(p[0], p[1]);
+        if (g == null || g >= alt - 25) continue;
+        const downDeg = Math.atan2(alt - g, d) * R2D;
+        const err = Math.abs(downDeg - wantDownDeg);
+        if (err < bestErr) { bestErr = err; bestPos = p; foundGround = true; }
+      }
+      const fromLL = new maplibregl.LngLat(lng, lat);
+      const toLL = new maplibregl.LngLat(bestPos[1], bestPos[0]);
+      const opts = foundGround
+        ? map.calculateCameraOptionsFromTo(fromLL, alt, toLL)
+        : map.calculateCameraOptionsFromTo(fromLL, alt, toLL, alt - 1600 * Math.tan(wantDownDeg * D2R));
+      const pitch = Math.max(30, Math.min(82, isFinite(opts.pitch) ? opts.pitch : desiredPitch));
+      const zoom = Math.max(1, Math.min(20, isFinite(opts.zoom) ? opts.zoom : 14));
+      const center = opts.center ? [opts.center.lng ?? opts.center[0], opts.center.lat ?? opts.center[1]] : [tPos[1], tPos[0]];
+      const finalBearing = isFinite(opts.bearing) ? ((opts.bearing % 360) + 360) % 360 : bearing;
+
+      camPlaced = { center, zoom, pitch, bearing: finalBearing, lat, lng, alt: altTrue, hdg, tilt, camAlt: alt };
       const guardWasBusy = camGuardBusy;
-      // MapLibre 4.7.1 has no FreeCameraOptions: compute center/zoom so the native camera eye is exactly at [lng, lat, alt].
-      // Camera model: eye is tan(pitch)*ccd/ppm metres behind the centre (along bearing), eye alt = cos(pitch)*ccd/ppm + elevation(centre).
-      const pr = pitch * D2R;
-      const ccd = (0.5 / Math.tan(((tr.fov || FOV3D_DEG) * D2R) / 2)) * (tr.height || window.innerHeight || 800);
-      const absElev = (la, ln) => { try { const e = map.queryTerrainElevation([ln, la]); return (e == null || !isFinite(e)) ? null : e + (tr.elevation || 0); } catch (_) { return null; } };
-      const solve = (cEle) => {
-        const dCam = Math.max(5, alt - cEle) / Math.cos(pr);          // eye -> centre distance (m)
-        const back = Math.sin(pr) * dCam;                             // horizontal eye -> centre distance (m)
-        const pos = destPoint(lat, lng, bearing, back);
-        const ppm = ccd / dCam;                                       // pixels per metre at centre
-        const z = Math.log2((ppm * 40075016.686 * Math.cos(pos[0] * D2R)) / tr.tileSize);
-        return { pos, z };
-      };
-      let cEle = absElev(lat, lng); if (cEle == null) cEle = 0;
-      let sol = solve(cEle);
-      for (let i = 0; i < 8; i++) {
-        const e2 = absElev(sol.pos[0], sol.pos[1]);
-        if (e2 == null || Math.abs(e2 - cEle) < 0.05) break;
-        cEle = e2;
-        sol = solve(cEle);                                            // recompute centre + zoom for the new centre elevation
-      }
-      let cPos = sol.pos, zoom = sol.z;
-      zoom = Math.max(1, Math.min(22, zoom));
-      camPlaced = { center: [cPos[1], cPos[0]], zoom, pitch, bearing, lat, lng, alt: altTrue, hdg, tilt, free: true, camAlt: alt };
       camGuardBusy = true;
       try {
-        // pre-set centre elevation so MapLibre's terrain zoom recalculation keeps our zoom (eye stays nailed)
-        tr.elevation = cEle;
-        map.jumpTo({ center: [cPos[1], cPos[0]], zoom, pitch, bearing });
+        map.jumpTo({ center, zoom, pitch, bearing: finalBearing });
       } finally { camGuardBusy = guardWasBusy; }
-      camWant3d = { lat, lng, altTrue, hdg, tilt };
-      watchCameraEye3d(2500);
-      correctCameraEye3d(lat, lng, alt, pitch, bearing);
-      window.__cam3d = { lat, lng, alt: Math.round(alt), zoom: +map.getZoom().toFixed(3), pitch: +map.getPitch().toFixed(1), fov: +(tr.fov || FOV3D_DEG).toFixed(1), free: true };
+      window.__cam3d = { lat, lng, alt: Math.round(alt), zoom: +map.getZoom().toFixed(3), pitch: +map.getPitch().toFixed(1), fov: +(tr.fov || FOV3D_DEG).toFixed(1), native: true };
     }
 
-    // MapLibre keeps the centre's terrain elevation; when DEM tiles of another zoom load, that elevation (and thus the eye
-    // altitude) drifts and the eye shifts. Measure the real eye and nudge centre/zoom/elevation until it is exactly at [lng, lat, alt].
-    function correctCameraEye3d(lat, lng, alt, pitch, bearing) {
-      const tr = map.transform;
-      const wasBusy = camGuardBusy;
-      camGuardBusy = true;
-      try {
-        for (let i = 0; i < 4; i++) {
-          const cp = tr.getCameraPosition && tr.getCameraPosition();
-          if (!cp || !cp.lngLat || !isFinite(cp.altitude)) return;
-          const dy = (lat - cp.lngLat.lat) * 111320;
-          const dx = (lng - cp.lngLat.lng) * 111320 * Math.cos(lat * D2R);
-          const dAlt = alt - cp.altitude;
-          if (Math.hypot(dx, dy) < 0.05 && Math.abs(dAlt) < 0.05) break;
-          const c = map.getCenter();
-          const nLat = c.lat + dy / 111320;
-          const nLng = c.lng + dx / (111320 * Math.cos(c.lat * D2R));
-          tr.elevation = tr.elevation + dAlt;
-          map.jumpTo({ center: [nLng, nLat], zoom: tr.zoom, pitch, bearing });
-          camEyeFixes++;
-        }
-        const c = map.getCenter();
-        if (camPlaced) { camPlaced.center = [c.lng, c.lat]; camPlaced.zoom = map.getZoom(); camPlaced.pitch = map.getPitch(); camPlaced.bearing = ((map.getBearing() % 360) + 360) % 360; }
-      } catch (_) {
-      } finally { camGuardBusy = wasBusy; }
-    }
-    let camEyeWatchUntil = 0, camEyeWatchOn = false;
-    function watchCameraEye3d(ms) {
-      camEyeWatchUntil = Math.max(camEyeWatchUntil, performance.now() + ms);
-      if (camEyeWatchOn) return;
-      camEyeWatchOn = true;
-      const step = () => {
-        if (!is3d || performance.now() > camEyeWatchUntil) { camEyeWatchOn = false; return; }
-        recheckCameraEye3d();
-        setTimeout(step, 120);
-      };
-      setTimeout(step, 120);
-    }
-    function recheckCameraEye3d() {
-      if (!is3d || !camPlaced || !camPlaced.free || !camWant3d || camGuardBusy) return;
-      const W = camWant3d;
-      const gCam = terrainAt3d(W.lat, W.lng);
-      const alt = (gCam != null && gCam > 150) ? Math.max(W.altTrue, gCam + 25) : W.altTrue;
-      let cp = null;
-      try { cp = map.transform.getCameraPosition(); } catch (_) {}
-      if (!cp || !cp.lngLat) return;
-      const dy = (W.lat - cp.lngLat.lat) * 111320;
-      const dx = (W.lng - cp.lngLat.lng) * 111320 * Math.cos(W.lat * D2R);
-      const demChanged = lastCamClamp && gCam != null && Math.round(gCam) !== lastCamClamp.dem;
-      if (demChanged) { placeCamera3d(W.lat, W.lng, W.altTrue, W.hdg, W.tilt); return; }
-      if (Math.hypot(dx, dy) > 0.1 || Math.abs(alt - cp.altitude) > 0.1) {
-        const clampedTilt = Math.max(-55, Math.min(-6, W.tilt));
-        const pitch = Math.max(30, Math.min(82, 90 + clampedTilt));
-        correctCameraEye3d(W.lat, W.lng, alt, pitch, ((W.hdg % 360) + 360) % 360);
-      }
-    }
-
-    // INF-15: the MapLibre camera sits behind the look-at centre; on slopes / after any gesture it can end up inside or below
-    // the terrain mesh (dark undersides, popping airspaces). Lift the pilot camera until the real camera is >= 30 m above ground.
-    function cameraClearance3d() {
-      try {
-        const cp = map.transform.getCameraPosition && map.transform.getCameraPosition();
-        if (!cp || !cp.lngLat || !isFinite(cp.altitude)) return null;
-        const g = terrainAt3d(cp.lngLat.lat, cp.lngLat.lng);
-        if (g == null || g <= 150) return null;
-        return { clear: cp.altitude - g, camAlt: cp.altitude, terr: g };
-      } catch (_) { return null; }
-    }
-    function ensureCameraAboveTerrain3d() {
-      if (!is3d || !camPlaced || camGuardBusy) return;
-      camGuardBusy = true;
-      try {
-        for (let i = 0; i < 2; i++) {
-          const c = cameraClearance3d();
-          if (!c || c.clear >= 18) break;
-          const lift = (18 - c.clear) + 2;
-          const P = camPlaced;
-          camGuardFixes++;
-          placeCameraLifted3d(P, lift);
-        }
-      } finally { camGuardBusy = false; }
-    }
-    function placeCameraLifted3d(P, lift) {
-      // re-place with raised altitude without re-entering the guard loop
-      const save = camGuardBusy;
-      camGuardBusy = true;
-      try {
-        const base = P.alt;
-        placeCamera3d(P.lat, P.lng, base + lift, P.hdg, P.tilt);
-        camPlaced = Object.assign({}, camPlaced, { lat: P.lat, lng: P.lng, alt: base, hdg: P.hdg, tilt: P.tilt });
-      } finally { camGuardBusy = save; }
-    }
-    // INF-15: any external camera change (residual gesture, inertia) is reverted to the pilot camera
+    // Revert any residual gesture/inertia back to the pilot camera without mutating tr.elevation
     function guardCamera3d() {
       if (!is3d || !camPlaced || camGuardBusy) return;
       const c = map.getCenter();
@@ -6936,13 +6870,10 @@ backdrop-filter: blur(4px);
       if (Math.abs(map.getPitch() - camPlaced.pitch) > 0.05 || Math.abs(map.getZoom() - camPlaced.zoom) > 0.005 || db > 0.05 || moved) {
         camGuardBusy = true;
         try {
-          if (camPlaced.free) { const P = camPlaced; placeCamera3d(P.lat, P.lng, P.alt, P.hdg, P.tilt); }
-          else map.jumpTo({ center: camPlaced.center, zoom: camPlaced.zoom, pitch: camPlaced.pitch, bearing: camPlaced.bearing });
+          map.jumpTo({ center: camPlaced.center, zoom: camPlaced.zoom, pitch: camPlaced.pitch, bearing: camPlaced.bearing });
           camGuardFixes++;
-        }
-        finally { camGuardBusy = false; }
+        } finally { camGuardBusy = false; }
       }
-      if (!camPlaced.free) ensureCameraAboveTerrain3d();
     }
 
     function earcutRing(ring) {
@@ -7930,8 +7861,8 @@ backdrop-filter: blur(4px);
       const dt = Math.min(0.08, (now - lastT) / 1000); lastT = now;
       const t = targetPose();
       applyStillDeadband3d(t);
-      const kPos = 1 - Math.exp(-16 * dt);
-      const kHdg = 1 - Math.exp(-22 * dt);
+      const kPos = 1 - Math.exp(-8 * dt);
+      const kHdg = 1 - Math.exp(-12 * dt);
       const prevLat = cur.lat, prevLng = cur.lng;
       cur.lat += (t.lat - cur.lat) * kPos;
       cur.lng += (t.lng - cur.lng) * kPos;
@@ -7941,10 +7872,11 @@ backdrop-filter: blur(4px);
 
       scene3dLayer.pilotAlt = cur.alt;
       const camKey = cur.lat.toFixed(6) + "|" + cur.lng.toFixed(6) + "|" + cur.alt.toFixed(1) + "|" + cur.hdg.toFixed(2) + "|" + cur.tilt.toFixed(2);
-      if (camKey !== lastCamKey) {
+      const altSettling = smoothCamAlt != null && lastCamClamp && Math.abs(smoothCamAlt - Math.max(cur.alt, (lastCamClamp.dem || 0) + 45)) > 0.4;
+      if (camKey !== lastCamKey || altSettling) {
         lastCamKey = camKey;
         lastCamMoveMs = now;
-        placeCamera3d(cur.lat, cur.lng, cur.alt, cur.hdg, cur.tilt);
+        placeCamera3d(cur.lat, cur.lng, cur.alt, cur.hdg, cur.tilt, dt);
         if (cur.lat !== prevLat || cur.lng !== prevLng) scene3dLayer.rebuildCables(false);
         updateBuddies3dHud(false);
       }
@@ -8040,6 +7972,7 @@ backdrop-filter: blur(4px);
       const t = targetPose();
       cur.lat = t.lat; cur.lng = t.lng; cur.alt = t.alt; cur.hdg = t.hdg; cur.tilt = t.tilt;
       lastCamKey = "";
+      smoothCamAlt = null;
       scene3dLayer.pilotAlt = cur.alt;
       placeCamera3d(cur.lat, cur.lng, cur.alt, cur.hdg, cur.tilt);
       scene3dLayer.rebuildAirspaces();
@@ -8092,13 +8025,18 @@ backdrop-filter: blur(4px);
       });
     }
 
-    map.on("render", () => { if (is3d) recheckCameraEye3d(); });
     map.on("moveend", () => { guardCamera3d(); });
     map.on("pitchend", () => { guardCamera3d(); });
 
     map.on("idle", () => {
       if (!is3d) return;
-      recheckCameraEye3d();
+      // After DEM tiles finish loading on idle, gently re-evaluate near-slope clearance ONCE (no render-loop jumping)
+      if (camPlaced) {
+        const demNow = sampleLocalDem3d(cur.lat, cur.lng, ((cur.hdg % 360) + 360) % 360);
+        if (demNow != null && (!lastCamClamp || lastCamClamp.dem == null || Math.abs(Math.round(demNow) - lastCamClamp.dem) > 8)) {
+          placeCamera3d(cur.lat, cur.lng, cur.alt, cur.hdg, cur.tilt);
+        }
+      }
       if (performance.now() - lastCamMoveMs < 250) {
         // v511: never rebuild 3D VBOs while the camera is still moving/rotating
         if (scene3dLayer.aNeedsDem || scene3dLayer.cNeedsDem) { pendingAir3d = pendingAir3d || scene3dLayer.aNeedsDem; pendingCab3d = pendingCab3d || scene3dLayer.cNeedsDem; scheduleDeferred3d(); }
@@ -8187,6 +8125,7 @@ backdrop-filter: blur(4px);
       overridePose = { lat, lng, alt, hdg, tilt: tilt != null ? tilt : DEFAULT_TILT };
       cur.lat = lat; cur.lng = lng; cur.alt = alt; cur.hdg = hdg; cur.tilt = overridePose.tilt;
       lastCamKey = "";
+      smoothCamAlt = null;
       if (is3d) {
         scene3dLayer.pilotAlt = alt;
         placeCamera3d(lat, lng, alt, hdg, cur.tilt);
