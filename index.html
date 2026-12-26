@@ -2311,9 +2311,289 @@ backdrop-filter: blur(4px);
       { id: "ch-sat-layer", type: "raster", source: "ch-sat", layout: { visibility: "visible" }, paint: { "raster-fade-duration": 0 } },
       { id: "world-topo-layer", type: "raster", source: "world-topo", layout: { visibility: "none" }, paint: { "raster-fade-duration": 0 } },
       { id: "ch-topo-layer", type: "raster", source: "ch-topo", layout: { visibility: "none" }, paint: { "raster-fade-duration": 0 } },
-      { id: "kk7-layer", type: "raster", source: "kk7-thermal", layout: { visibility: "visible" }, paint: { "raster-opacity": 0.65, "raster-fade-duration": 0 } }
+      { id: "kk7-layer", type: "raster", source: "kk7-thermal", layout: { visibility: "visible" }, paint: { "raster-opacity": 0.50, "raster-fade-duration": 0 } }
     ]
   };
+
+
+  // 3D buildings: OpenFreeMap stores most building footprints only at z14 (z13 has a small subset).
+  // Pitched 3D views request lower-zoom tiles for the far valley, so only part of the village is 3D
+  // until those tiles are replaced by z14 — the visible "plopp". Serve z14 building geometry inside
+  // every requested tile from z10 to z13 so all buildings are present immediately.
+  (function registerBuildingProtocol() {
+    if (!window.maplibregl || typeof maplibregl.addProtocol !== "function") return;
+    let tplPromise = null;
+    const tileCache = new Map();
+    function tileTemplate() {
+      if (!tplPromise) {
+        tplPromise = fetch("https://tiles.openfreemap.org/planet").then((r) => r.json()).then((j) => j.tiles[0]).catch(() => "https://tiles.openfreemap.org/planet/20261220_080001_pt/{z}/{x}/{y}.pbf");
+      }
+      return tplPromise;
+    }
+    function fetchTile(z, x, y) {
+      const key = z + "/" + x + "/" + y;
+      if (tileCache.has(key)) return tileCache.get(key);
+      const p = tileTemplate().then((t) => fetch(t.replace("{z}", z).replace("{x}", x).replace("{y}", y))).then((res) => res.ok ? res.arrayBuffer() : new ArrayBuffer(0)).then((ab) => new Uint8Array(ab)).catch(() => new Uint8Array());
+      tileCache.set(key, p);
+      if (tileCache.size > 900) {
+        const first = tileCache.keys().next().value;
+        tileCache.delete(first);
+      }
+      return p;
+    }
+
+// Minimal MVT reader/writer: lift building polygons from z13 descendants into a lower-zoom tile.
+function readVarint(buf, pos) {
+  let r = 0, s = 0, b;
+  do { b = buf[pos.i++]; r += (b & 0x7f) * Math.pow(2, s); s += 7; } while (b & 0x80);
+  return r;
+}
+function writeVarint(out, n) {
+  n = n >>> 0;
+  while (n > 0x7f) { out.push((n & 0x7f) | 0x80); n >>>= 7; }
+  out.push(n);
+}
+function zigzagDec(n) { return (n >>> 1) ^ -(n & 1); }
+function zigzagEnc(n) { return (n << 1) ^ (n >> 31); }
+function skip(buf, pos, wire) {
+  if (wire === 0) readVarint(buf, pos);
+  else if (wire === 1) pos.i += 8;
+  else if (wire === 2) { const n = readVarint(buf, pos); pos.i += n; }
+  else if (wire === 5) pos.i += 4;
+  else throw new Error("wire " + wire);
+}
+function readPacked(buf, pos, end) {
+  const arr = [];
+  while (pos.i < end) arr.push(readVarint(buf, pos));
+  return arr;
+}
+function parseValue(buf, start, end) {
+  const pos = { i: start };
+  let v = null;
+  while (pos.i < end) {
+    const key = readVarint(buf, pos);
+    const field = key >>> 3, wire = key & 7;
+    if (field === 1 && wire === 2) {
+      const n = readVarint(buf, pos);
+      v = new TextDecoder().decode(buf.subarray(pos.i, pos.i + n));
+      pos.i += n;
+    } else if (field === 2 && wire === 5) { v = new DataView(buf.buffer, buf.byteOffset, buf.byteLength).getFloat32(pos.i, true); pos.i += 4; }
+    else if (field === 3 && wire === 1) { v = new DataView(buf.buffer, buf.byteOffset, buf.byteLength).getDoubleLE(pos.i, true); pos.i += 8; }
+    else if (field === 4 && wire === 0) { v = readVarint(buf, pos); }
+    else if (field === 5 && wire === 0) { v = readVarint(buf, pos); }
+    else if (field === 6 && wire === 0) { v = zigzagDec(readVarint(buf, pos)); }
+    else if (field === 7 && wire === 0) { v = !!readVarint(buf, pos); }
+    else skip(buf, pos, wire);
+  }
+  return v;
+}
+function parseFeature(buf, start, end) {
+  const pos = { i: start };
+  const f = { type: 0, tags: [], geom: [] };
+  while (pos.i < end) {
+    const key = readVarint(buf, pos);
+    const field = key >>> 3, wire = key & 7;
+    if (field === 2 && wire === 2) { const n = readVarint(buf, pos); f.tags = readPacked(buf, pos, pos.i + n); }
+    else if (field === 3 && wire === 0) f.type = readVarint(buf, pos);
+    else if (field === 4 && wire === 2) { const n = readVarint(buf, pos); f.geom = readPacked(buf, pos, pos.i + n); }
+    else skip(buf, pos, wire);
+  }
+  return f;
+}
+function parseLayer(buf, start, end) {
+  const pos = { i: start };
+  const layer = { name: "", features: [], keys: [], values: [], extent: 4096, version: 2 };
+  while (pos.i < end) {
+    const key = readVarint(buf, pos);
+    const field = key >>> 3, wire = key & 7;
+    if (field === 1 && wire === 2) {
+      const n = readVarint(buf, pos);
+      layer.name = new TextDecoder().decode(buf.subarray(pos.i, pos.i + n));
+      pos.i += n;
+    } else if (field === 2 && wire === 2) {
+      const n = readVarint(buf, pos);
+      layer.features.push(parseFeature(buf, pos.i, pos.i + n));
+      pos.i += n;
+    } else if (field === 3 && wire === 2) {
+      const n = readVarint(buf, pos);
+      layer.keys.push(new TextDecoder().decode(buf.subarray(pos.i, pos.i + n)));
+      pos.i += n;
+    } else if (field === 4 && wire === 2) {
+      const n = readVarint(buf, pos);
+      layer.values.push(parseValue(buf, pos.i, pos.i + n));
+      pos.i += n;
+    } else if (field === 5 && wire === 0) layer.extent = readVarint(buf, pos);
+    else if (field === 15 && wire === 0) layer.version = readVarint(buf, pos);
+    else skip(buf, pos, wire);
+  }
+  return layer;
+}
+function parseTile(buf) {
+  const pos = { i: 0 };
+  const layers = [];
+  while (pos.i < buf.length) {
+    const key = readVarint(buf, pos);
+    const field = key >>> 3, wire = key & 7;
+    if (field === 3 && wire === 2) {
+      const n = readVarint(buf, pos);
+      layers.push(parseLayer(buf, pos.i, pos.i + n));
+      pos.i += n;
+    } else skip(buf, pos, wire);
+  }
+  return layers;
+}
+function decodeGeom(cmds) {
+  const rings = [];
+  let ring = null;
+  let x = 0, y = 0, i = 0;
+  while (i < cmds.length) {
+    const cmd = cmds[i++];
+    const id = cmd & 7, count = cmd >>> 3;
+    if (id === 1 || id === 2) {
+      for (let k = 0; k < count; k++) {
+        x += zigzagDec(cmds[i++]);
+        y += zigzagDec(cmds[i++]);
+        if (id === 1) { ring = [[x, y]]; rings.push(ring); }
+        else if (ring) ring.push([x, y]);
+      }
+    } else if (id === 7) {
+      if (ring && ring.length) ring.push([ring[0][0], ring[0][1]]);
+    } else break;
+  }
+  return rings;
+}
+function encodeGeom(rings) {
+  const cmds = [];
+  let x = 0, y = 0;
+  for (const ring of rings) {
+    if (ring.length < 3) continue;
+    const pts = ring.slice();
+    if (pts.length > 1 && pts[0][0] === pts[pts.length - 1][0] && pts[0][1] === pts[pts.length - 1][1]) pts.pop();
+    if (pts.length < 3) continue;
+    cmds.push((1) | (1 << 3));
+    cmds.push(zigzagEnc(pts[0][0] - x), zigzagEnc(pts[0][1] - y));
+    x = pts[0][0]; y = pts[0][1];
+    if (pts.length > 1) {
+      cmds.push((2) | ((pts.length - 1) << 3));
+      for (let k = 1; k < pts.length; k++) {
+        cmds.push(zigzagEnc(pts[k][0] - x), zigzagEnc(pts[k][1] - y));
+        x = pts[k][0]; y = pts[k][1];
+      }
+    }
+    cmds.push((7) | (1 << 3));
+  }
+  return cmds;
+}
+function writeBytes(out, field, bytes) {
+  writeVarint(out, (field << 3) | 2);
+  writeVarint(out, bytes.length);
+  for (const b of bytes) out.push(b);
+}
+function writeString(out, field, s) {
+  writeBytes(out, field, new TextEncoder().encode(s));
+}
+function writeValue(v) {
+  const out = [];
+  if (typeof v === "string") writeString(out, 1, v);
+  else if (typeof v === "boolean") { writeVarint(out, (7 << 3) | 0); writeVarint(out, v ? 1 : 0); }
+  else if (typeof v === "number" && Number.isInteger(v)) { writeVarint(out, (4 << 3) | 0); writeVarint(out, v >>> 0); }
+  else if (typeof v === "number") {
+    writeVarint(out, (3 << 3) | 1);
+    const b = new Uint8Array(8); new DataView(b.buffer).setFloat64(0, v, true); for (const x of b) out.push(x);
+  } else writeString(out, 1, "");
+  return out;
+}
+function encodeBuildingLayer(features, extent) {
+  const keys = [];
+  const keyIndex = new Map();
+  const values = [];
+  const valIndex = new Map();
+  const featBytes = [];
+  for (const f of features) {
+    const tags = [];
+    for (const [k, v] of Object.entries(f.props)) {
+      if (!keyIndex.has(k)) { keyIndex.set(k, keys.length); keys.push(k); }
+      const vk = typeof v + ":" + String(v);
+      if (!valIndex.has(vk)) { valIndex.set(vk, values.length); values.push(v); }
+      tags.push(keyIndex.get(k), valIndex.get(vk));
+    }
+    const geom = encodeGeom(f.rings);
+    if (!geom.length) continue;
+    const fb = [];
+    writeVarint(fb, (3 << 3) | 0); writeVarint(fb, 3);
+    if (tags.length) {
+      const tb = [];
+      for (const t of tags) writeVarint(tb, t);
+      writeBytes(fb, 2, tb);
+    }
+    const gb = [];
+    for (const g of geom) writeVarint(gb, g >>> 0);
+    writeBytes(fb, 4, gb);
+    featBytes.push(fb);
+  }
+  const lb = [];
+  writeVarint(lb, (15 << 3) | 0); writeVarint(lb, 2);
+  writeString(lb, 1, "building");
+  for (const fb of featBytes) writeBytes(lb, 2, fb);
+  for (const k of keys) writeString(lb, 3, k);
+  for (const v of values) writeBytes(lb, 4, writeValue(v));
+  writeVarint(lb, (5 << 3) | 0); writeVarint(lb, extent);
+  const tile = [];
+  writeBytes(tile, 3, lb);
+  return Uint8Array.from(tile);
+}
+function propsOf(layer, feat) {
+  const props = {};
+  for (let i = 0; i + 1 < feat.tags.length; i += 2) props[layer.keys[feat.tags[i]]] = layer.values[feat.tags[i + 1]];
+  return props;
+}
+function mergeBuildings(parentZ, parentX, parentY, children, childZ) {
+  const extent = 4096;
+  const dz = (childZ || 14) - parentZ;
+  const scale = Math.pow(2, dz);
+  const out = [];
+  for (const ch of children) {
+    const layers = parseTile(ch.buf);
+    const layer = layers.find((l) => l.name === "building");
+    if (!layer) continue;
+    const dx = ch.x - parentX * scale;
+    const dy = ch.y - parentY * scale;
+    const ext = layer.extent || 4096;
+    for (const feat of layer.features) {
+      if (feat.type !== 3) continue;
+      const rings = decodeGeom(feat.geom).map((ring) => ring.map(([x, y]) => [
+        Math.round((dx + x / ext) * (extent / scale)),
+        Math.round((dy + y / ext) * (extent / scale))
+      ]));
+      out.push({ rings, props: propsOf(layer, feat) });
+    }
+  }
+  return encodeBuildingLayer(out, extent);
+}
+
+
+    maplibregl.addProtocol("ofmb", async (params) => {
+      const m = /ofmb:\/\/(\d+)\/(\d+)\/(\d+)/.exec(params.url);
+      if (!m) return { data: new ArrayBuffer(0) };
+      const z = +m[1], x = +m[2], y = +m[3];
+      if (z >= 14 || z < 10) {
+        const buf = await fetchTile(Math.min(z, 14), x, y);
+        return { data: buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength) };
+      }
+      const dz = 14 - z;
+      const n = 1 << dz;
+      const jobs = [];
+      for (let dx = 0; dx < n; dx++) {
+        for (let dy = 0; dy < n; dy++) {
+          const cx = x * n + dx, cy = y * n + dy;
+          jobs.push(fetchTile(14, cx, cy).then((buf) => ({ x: cx, y: cy, buf })));
+        }
+      }
+      const kids = await Promise.all(jobs);
+      const merged = mergeBuildings(z, x, y, kids, 14);
+      return { data: merged.buffer.slice(merged.byteOffset, merged.byteOffset + merged.byteLength) };
+    });
+  })();
 
   const map = new maplibregl.Map({
     container: "map",
@@ -2459,24 +2739,24 @@ backdrop-filter: blur(4px);
       id: "bazl-seile-casing",
       type: "line",
       source: "bazl-seile",
-      minzoom: 11.5,
+      minzoom: 9.0,
       layout: { visibility: "none", "line-cap": "round", "line-join": "round" },
       paint: {
         "line-color": "#000000",
         "line-opacity": 0,
-        "line-width": ["interpolate", ["linear"], ["zoom"], 11.5, 2.6, 15, 4.8]
+        "line-width": ["interpolate", ["linear"], ["zoom"], 9.0, 1.8, 11.5, 2.6, 15, 4.8]
       }
     });
     map.addLayer({
       id: "bazl-seile-line",
       type: "line",
       source: "bazl-seile",
-      minzoom: 11.5,
+      minzoom: 9.0,
       layout: { "line-cap": "round", "line-join": "round" },
       paint: {
         "line-color": "#ef2b2b",
         "line-opacity": 0.96,
-        "line-width": ["interpolate", ["linear"], ["zoom"], 11.5, 1.6, 15, 3.0]
+        "line-width": ["interpolate", ["linear"], ["zoom"], 9.0, 1.3, 11.5, 1.6, 15, 3.0]
       }
     });
 
@@ -2644,15 +2924,17 @@ backdrop-filter: blur(4px);
       id: "live-track-casing",
       type: "line",
       source: "live-track",
+      minzoom: 0,
       layout: { "line-cap": "round", "line-join": "round" },
-      paint: { "line-color": "#000000", "line-width": 6.5, "line-opacity": 0.52 }
+      paint: { "line-color": "#000000", "line-width": ["interpolate", ["linear"], ["zoom"], 5, 4.2, 9, 5.2, 14, 6.5], "line-opacity": 0.62 }
     });
     map.addLayer({
       id: "live-track-line",
       type: "line",
       source: "live-track",
+      minzoom: 0,
       layout: { "line-cap": "round", "line-join": "round" },
-      paint: { "line-color": ["get", "color"], "line-width": 3.8, "line-opacity": 0.96 }
+      paint: { "line-color": ["get", "color"], "line-width": ["interpolate", ["linear"], ["zoom"], 5, 2.6, 9, 3.2, 14, 3.8], "line-opacity": 0.98 }
     });
 
     map.addSource("logbook-preview", { type: "geojson", data: pendingSources["logbook-preview"] || EMPTY_FC });
@@ -2686,15 +2968,17 @@ backdrop-filter: blur(4px);
       id: "ogn-trails-casing",
       type: "line",
       source: "ogn-trails",
+      minzoom: 0,
       layout: { "line-cap": "round", "line-join": "round" },
-      paint: { "line-color": "#000000", "line-width": ["+", ["coalesce", ["get", "width"], 3.2], 2.2], "line-opacity": 0.55 }
+      paint: { "line-color": "#000000", "line-width": ["interpolate", ["linear"], ["zoom"], 5, 3.6, 9, 4.4, 14, ["+", ["coalesce", ["get", "width"], 3.2], 2.2]], "line-opacity": 0.6 }
     });
     map.addLayer({
       id: "ogn-trails-line",
       type: "line",
       source: "ogn-trails",
+      minzoom: 0,
       layout: { "line-cap": "round", "line-join": "round" },
-      paint: { "line-color": ["coalesce", ["get", "color"], "#38bdf8"], "line-width": ["coalesce", ["get", "width"], 3.2], "line-opacity": 0.97 }
+      paint: { "line-color": ["coalesce", ["get", "color"], "#38bdf8"], "line-width": ["interpolate", ["linear"], ["zoom"], 5, 2.4, 9, 2.8, 14, ["coalesce", ["get", "width"], 3.2]], "line-opacity": 0.98 }
     });
     map.addSource("ogn-buddies", { type: "geojson", data: pendingSources["ogn-buddies"] || EMPTY_FC });
     map.addLayer({
@@ -3881,17 +4165,54 @@ backdrop-filter: blur(4px);
     return Math.max(-10, Math.min(10, (currPt[2] - prevPt[2]) / dt));
   }
 
+  // Short 2-point segments collapse to nothing in GeoJSON tiles once zoomed out
+  // (quantization). Group consecutive points into longer lines so the track stays visible.
+  function trackChunkMinMeters() {
+    const z = map.getZoom();
+    const mpp = 156543.03392 * Math.cos(46.6 * Math.PI / 180) / Math.pow(2, z);
+    return mpp * 0.45;
+  }
   function rebuildLiveTrackLayers() {
     liveTrackFeatures = [];
+    const minLen = trackChunkMinMeters();
+    let coords = [];
+    let color = "#22c55e";
+    let acc = 0;
+    const flush = () => {
+      if (coords.length >= 2) {
+        liveTrackFeatures.push({
+          type: "Feature",
+          geometry: { type: "LineString", coordinates: coords },
+          properties: { color }
+        });
+      }
+      coords = [];
+      acc = 0;
+    };
     for (let i = 1; i < liveTrackPts.length; i++) {
       const a = liveTrackPts[i - 1], b = liveTrackPts[i];
       const v = computeSegmentVario(a, b);
-      liveTrackFeatures.push({
-        type: "Feature",
-        geometry: { type: "LineString", coordinates: [[a[1], a[0]], [b[1], b[0]]] },
-        properties: { color: varioToColor(v) }
-      });
+      const segColor = varioToColor(v);
+      const d = distMeters([a[0], a[1]], [b[0], b[1]]);
+      if (!coords.length) {
+        coords = [[a[1], a[0]], [b[1], b[0]]];
+        color = segColor;
+        acc = d;
+      } else if (segColor === color || acc < minLen) {
+        coords.push([b[1], b[0]]);
+        if (segColor !== color && acc >= minLen * 0.5) color = segColor;
+        acc += d;
+      } else {
+        flush();
+        coords = [[a[1], a[0]], [b[1], b[0]]];
+        color = segColor;
+        acc = d;
+      }
+      if (acc >= minLen && segColor === color) {
+        // keep growing same-colour runs; flush only on colour change below
+      }
     }
+    flush();
     setGeoSource("live-track", { type: "FeatureCollection", features: liveTrackFeatures });
   }
 
@@ -3939,18 +4260,7 @@ backdrop-filter: blur(4px);
     liveTrackPts.push(pt);
     liveTrackCoarse.push(acc != null && acc > 35);
     if (liveTrackPts.length > 2400) { liveTrackPts.shift(); liveTrackCoarse.shift(); }
-    if (prev) {
-      const v = computeSegmentVario(prev, pt);
-      liveTrackFeatures.push({
-        type: "Feature",
-        geometry: { type: "LineString", coordinates: [[prev[1], prev[0]], [lon, lat]] },
-        properties: { color: varioToColor(v) }
-      });
-      if (liveTrackFeatures.length > 2400) liveTrackFeatures.shift();
-      setGeoSource("live-track", { type: "FeatureCollection", features: liveTrackFeatures });
-    } else {
-      setGeoSource("live-track", { type: "FeatureCollection", features: liveTrackFeatures });
-    }
+    rebuildLiveTrackLayers();
     scheduleLiveTrackSave();
     updateFlightStatsUI();
     if (window.__is3dMode && window.__ownTrack3dDirty) window.__ownTrack3dDirty();
@@ -4979,6 +5289,8 @@ backdrop-filter: blur(4px);
     isUserZooming = false;
     syncRecenterButton();
     if (typeof window.__kickRot === "function") window.__kickRot();
+    try { rebuildLiveTrackLayers(); } catch (_) {}
+    try { if (typeof renderOgnTargets === "function" && lastOgnTargets) renderOgnTargets(lastOgnTargets); } catch (_) {}
   });
 
 
@@ -5147,8 +5459,8 @@ backdrop-filter: blur(4px);
   // ===== v5.0.0 FLARM / FANET BUDDIES ONLY + TAP-TO-TOGGLE LIVE TRACK + RELATIVE ALTITUDE =====
   const OGN_BUDDY_KEY = "flugkarte_ogn_buddies_v500";
   const OGN_REFRESH_MS = 5000;
-  const OGN_TRAIL_MAX_PTS = 240;            // ~20 min at the 5 s OGN interval
-  const OGN_TRAIL_MAX_AGE_MS = 20 * 60 * 1000;
+  const OGN_TRAIL_MAX_PTS = 8000;           // full buddy flight (session), no short tail
+  const OGN_TRAIL_MAX_AGE_MS = 12 * 60 * 60 * 1000;
   let ognEnabled = false;
   let ognTimer = null;
   let lastOgnTargets = [];
@@ -5293,15 +5605,41 @@ backdrop-filter: blur(4px);
         const tr = ognTrails.get(matchedKey);
         if (tr && tr.length >= 2) {
           // v5.0.2: consecutive 2-point segments coloured by climb / glide / sink
+          const minLen = (typeof trackChunkMinMeters === "function") ? trackChunkMinMeters() : 0;
+          let coords = [];
+          let stCur = null;
+          let acc = 0;
+          const flushBuddy = () => {
+            if (coords.length >= 2 && stCur) {
+              trailFeatures.push({
+                type: "Feature",
+                geometry: { type: "LineString", coordinates: coords },
+                properties: { id: matchedKey, color: stCur.color, width: stCur.width, kind: stCur.kind, vz: stCur.vz != null ? Math.round(stCur.vz * 10) / 10 : null }
+              });
+            }
+            coords = [];
+            acc = 0;
+          };
           for (let i = 1; i < tr.length; i++) {
             const p1 = tr[i - 1], p2 = tr[i];
             const st = buddySegmentStyle(p1, p2);
-            trailFeatures.push({
-              type: "Feature",
-              geometry: { type: "LineString", coordinates: [[p1.lon, p1.lat], [p2.lon, p2.lat]] },
-              properties: { id: matchedKey, color: st.color, width: st.width, kind: st.kind, vz: st.vz != null ? Math.round(st.vz * 10) / 10 : null }
-            });
+            const d = distMeters([p1.lat, p1.lon], [p2.lat, p2.lon]);
+            if (!coords.length) {
+              coords = [[p1.lon, p1.lat], [p2.lon, p2.lat]];
+              stCur = st;
+              acc = d;
+            } else if (st.color === stCur.color || acc < minLen) {
+              coords.push([p2.lon, p2.lat]);
+              if (st.color !== stCur.color && acc >= minLen * 0.5) stCur = st;
+              acc += d;
+            } else {
+              flushBuddy();
+              coords = [[p1.lon, p1.lat], [p2.lon, p2.lat]];
+              stCur = st;
+              acc = d;
+            }
           }
+          flushBuddy();
         }
       }
     }
@@ -8062,7 +8400,9 @@ backdrop-filter: blur(4px);
       if (!map.getSource("ofm-buildings")) {
         map.addSource("ofm-buildings", {
           type: "vector",
-          url: "https://tiles.openfreemap.org/planet"
+          tiles: ["ofmb://{z}/{x}/{y}"],
+          minzoom: 0,
+          maxzoom: 14
         });
       }
       if (!map.getLayer("buildings-3d")) {
@@ -8071,7 +8411,7 @@ backdrop-filter: blur(4px);
           type: "fill-extrusion",
           source: "ofm-buildings",
           "source-layer": "building",
-          minzoom: 13,
+          minzoom: 0,
           maxzoom: 24,
           filter: ["!=", ["get", "hide_3d"], true],
           layout: { visibility: "visible" },
@@ -8079,13 +8419,13 @@ backdrop-filter: blur(4px);
             "fill-extrusion-color": [
               "interpolate", ["linear"],
               ["coalesce", ["get", "render_height"], 9],
-              0, "#d8dee9",
-              15, "#e5e9f0",
-              40, "#f1f5f9"
+              0, "#d8d2c5",
+              15, "#d0c8ba",
+              40, "#c8c0b2"
             ],
             "fill-extrusion-height": ["coalesce", ["get", "render_height"], 9],
             "fill-extrusion-base": ["coalesce", ["get", "render_min_height"], 0],
-            "fill-extrusion-opacity": 0.88,
+            "fill-extrusion-opacity": 0.92,
             "fill-extrusion-vertical-gradient": true
           }
         }, layerAdded ? "scene3d" : undefined);
@@ -8150,7 +8490,7 @@ backdrop-filter: blur(4px);
     }
 
     function exit3d() {
-      try { if (map.getLayer("kk7-layer")) map.setPaintProperty("kk7-layer", "raster-opacity", 0.65); } catch (_) {}
+      try { if (map.getLayer("kk7-layer")) map.setPaintProperty("kk7-layer", "raster-opacity", 0.50); } catch (_) {}
       if (!is3d) return;
       is3d = false;
       window.__is3dMode = false;
