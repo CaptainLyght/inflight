@@ -1266,6 +1266,33 @@ backdrop-filter: blur(4px);
     color: #ffffff !important;
     box-shadow: 0 2px 10px rgba(2, 132, 199, 0.45);
   }
+  .zoom-3d-pill {
+    position: fixed;
+    right: 14px;
+    bottom: calc(118px + var(--safe-bottom));
+    z-index: 890;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    min-width: 50px;
+    height: 36px;
+    padding: 0 12px;
+    border-radius: 999px;
+    border: 1.5px solid rgba(255, 255, 255, 0.28);
+    background: rgba(9, 13, 20, 0.78);
+    color: #f8fafc;
+    font-size: 13px;
+    font-weight: 800;
+    letter-spacing: -0.01em;
+    font-variant-numeric: tabular-nums;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.38);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+    cursor: pointer;
+  }
+  .zoom-3d-pill:active { transform: scale(0.94); }
   .b3d-pill.b3d-sel {
     border-color: #fde047;
     box-shadow: 0 0 0 2.5px rgba(253, 224, 71, 0.9), 0 2px 10px rgba(0, 0, 0, 0.55);
@@ -2095,6 +2122,7 @@ backdrop-filter: blur(4px);
   <button id="btnZoomIn" type="button" aria-label="Reinzoomen">+</button>
   <button id="btnZoomOut" type="button" aria-label="Rauszoomen">−</button>
 </div>
+<button id="btnZoom3d" class="zoom-3d-pill" type="button" title="3D-Zoom umschalten" aria-label="3D-Zoom">1×</button>
 
 
 <!-- v2.5 ROTATION / NORTH COMPASS PILL (top-center, between + and -) -->
@@ -6743,9 +6771,18 @@ backdrop-filter: blur(4px);
   (function initInFlight3D() {
     const D2R = Math.PI / 180, R2D = 180 / Math.PI;
     const DPR3D = Math.min(window.devicePixelRatio || 1, 2);
-    const DEFAULT_TILT = -8;
-    const FOV3D_DEG = 55; // MapLibre v4 max vertical FOV: natural 1:1 wide perspective on portrait iPhone (not telephoto)
+    const DEFAULT_TILT = -10; // default desiredPitch = 80 deg (clamped cleanly to [30, 83])
+    const FOV3D_DEFAULT = 55; // 1x natural eye view on portrait iPhone
+    const FOV3D_MIN = 24;     // ~2.3x telephoto pinch limit
+    const FOV3D_MAX = 72;     // ~0.75x wide pinch limit
+    const ZOOM3D_PRESETS = [
+      { label: "1×", fov: 55 },
+      { label: "1.5×", fov: 38 },
+      { label: "2×", fov: 28 },
+      { label: "0.8×", fov: 68 }
+    ];
     const btn3d = document.getElementById("btn3d");
+    const btnZoom3d = document.getElementById("btnZoom3d");
     const hud3d = document.getElementById("buddies3dHud");
 
     let is3d = false;
@@ -6761,7 +6798,9 @@ backdrop-filter: blur(4px);
     let lastHudMs = 0;
     let overridePose = null; // only used by automated test hook __set3dPose
     let camGuardBusy = false, camGuardFixes = 0, camPlaced = null;
-    let smoothCamAlt = null;
+    let fov3dCur = FOV3D_DEFAULT;
+    let fov3dTarget = FOV3D_DEFAULT;
+    let zoom3dPresetIdx = 0;
     const lastProjMatrix = new Float64Array(16);
     let hasProjMatrix = false;
     let lastZOff = 0;
@@ -6775,6 +6814,30 @@ backdrop-filter: blur(4px);
       return [p2 * R2D, ((l2 * R2D + 540) % 360) - 180];
     }
 
+    function applyFov3d(fovDeg) {
+      const tr = map.transform;
+      const clamped = Math.max(FOV3D_MIN, Math.min(FOV3D_MAX, fovDeg));
+      const curFov = tr._fov ? (tr._fov * R2D) : (tr.fov || 36.87);
+      if (Math.abs(curFov - clamped) > 0.02) {
+        // Set _fov directly so wide 0.8x (68 deg) and pinch up to 72 deg are not clipped by MapLibre's 60 deg setter cap
+        tr._fov = clamped * D2R;
+        tr._unmodified = false;
+        tr._calcMatrices();
+      }
+    }
+
+    function formatZoom3dLabel(fovDeg) {
+      for (let i = 0; i < ZOOM3D_PRESETS.length; i++) {
+        if (Math.abs(fovDeg - ZOOM3D_PRESETS[i].fov) < 0.8) return ZOOM3D_PRESETS[i].label;
+      }
+      const mag = Math.tan(FOV3D_DEFAULT * D2R * 0.5) / Math.tan(fovDeg * D2R * 0.5);
+      return (Math.round(mag * 10) / 10).toFixed(1).replace(/.0$/, "") + "×";
+    }
+
+    function updateZoom3dPill() {
+      if (btnZoom3d) btnZoom3d.textContent = formatZoom3dLabel(fov3dTarget);
+    }
+
     function terrainAt3d(lat, lng) {
       try {
         const e = map.queryTerrainElevation([lng, lat]);
@@ -6782,88 +6845,129 @@ backdrop-filter: blur(4px);
       } catch (_) { return null; }
     }
 
-    // Sample DEM under pilot AND in a short forward/side fan so soaring close to steep Alpine slopes NEVER clips into terrain/skirts
-    function sampleLocalDem3d(lat, lng, bearing) {
-      let maxDem = terrainAt3d(lat, lng);
-      const rays = [
-        [35, 0], [85, 0], [170, 0],
-        [45, -22], [45, 22],
-        [110, -22], [110, 22],
-        [35, -60], [35, 60]
-      ];
-      for (let i = 0; i < rays.length; i++) {
-        const p = destPoint(lat, lng, bearing + rays[i][1], rays[i][0]);
-        const g = terrainAt3d(p[0], p[1]);
+    // Exact native MapLibre terrain elevation at (la, ln) for tileZoom; treat unloaded DEM tiles (<= 1 m) as null
+    function groundAt3d(la, ln, tzOverride) {
+      try {
+        if (map.terrain) {
+          const tz = tzOverride != null ? tzOverride : map.transform.tileZoom;
+          const e = map.terrain.getElevationForLngLatZoom(new maplibregl.LngLat(ln, la), tz);
+          if (e != null && isFinite(e) && e > 1) return e;
+        }
+      } catch (_) {}
+      const fb = terrainAt3d(la, ln);
+      return (fb != null && isFinite(fb) && fb > 1) ? fb : null;
+    }
+
+    // 100% bearing-independent symmetric pilot floor check (center + 12 m cardinal ring) -> ZERO vertical shift on 360 deg turn
+    function samplePilotDem3d(lat, lng) {
+      let maxDem = groundAt3d(lat, lng);
+      const dirs = [0, 90, 180, 270];
+      for (let i = 0; i < 4; i++) {
+        const p = destPoint(lat, lng, dirs[i], 12);
+        const g = groundAt3d(p[0], p[1]);
         if (g != null && (maxDem == null || g > maxDem)) maxDem = g;
       }
       return maxDem;
     }
 
-    // Native MapLibre 4.7.1 camera placement: NEVER mutates tr.elevation, calls map.jumpTo ONCE per pose update.
-    // Smooths terrain-clearance altitude (fast smooth climb, gentle glide down) so 3D never clips AND never bounces up/down.
-    function placeCamera3d(lat, lng, altTrue, hdg, tilt, dtSec) {
-      const tr = map.transform;
-      if (Math.abs((tr.fov || 36.87) - FOV3D_DEG) > 0.1) tr.fov = FOV3D_DEG;
+    // VR First-Person Camera: 100% bearing-independent eye altitude + continuous ray-terrain intersection (12-step binary search).
+    // NEVER mutates map.transform.elevation -> ZERO DEM skirt stripes, ZERO vertical/horizontal drift across 360 deg.
+    function placeCamera3d(lat, lng, altTrue, hdg, tilt) {
+      applyFov3d(fov3dCur);
       const bearing = ((hdg % 360) + 360) % 360;
-      const clampedTilt = Math.max(-55, Math.min(-7, tilt));
-      const desiredPitch = Math.max(30, Math.min(82, 90 + clampedTilt));
+      const clampedTilt = Math.max(-60, Math.min(-7, tilt));
+      const desiredPitch = Math.max(30, Math.min(83, 90 + clampedTilt));
 
-      const maxLocalDem = sampleLocalDem3d(lat, lng, bearing);
-      const safeFloor = (maxLocalDem != null && maxLocalDem > 100) ? (maxLocalDem + 45) : altTrue;
-      const rawCamAlt = Math.max(altTrue, safeFloor);
-      if (smoothCamAlt == null || !isFinite(smoothCamAlt) || dtSec == null) {
-        smoothCamAlt = rawCamAlt;
-      } else {
-        const tau = rawCamAlt > smoothCamAlt ? 0.22 : 0.90; // responsive climb, gentle descent -> zero vertical bouncing
-        const k = 1 - Math.exp(-dtSec / tau);
-        smoothCamAlt += (rawCamAlt - smoothCamAlt) * k;
-        // Hard safety floor so near-plane can never slice into a sudden ridge
-        if (maxLocalDem != null && maxLocalDem > 100 && smoothCamAlt < maxLocalDem + 32) {
-          smoothCamAlt = maxLocalDem + 32;
+      const demPilot = samplePilotDem3d(lat, lng);
+      const safeFloor = (demPilot != null && demPilot > 100) ? (demPilot + 18) : altTrue;
+      const alt = Math.max(altTrue, safeFloor);
+      lastCamClamp = { trueAlt: Math.round(altTrue), camAlt: Math.round(alt), dem: demPilot != null ? Math.round(demPilot) : null };
+
+      const downRad = (90 - desiredPitch) * D2R;
+      const tanDown = Math.tan(downRad);
+      const baseTz = map.transform.tileZoom;
+      const rayEval = (L) => {
+        const p = destPoint(lat, lng, bearing, L);
+        const g = groundAt3d(p[0], p[1], baseTz);
+        if (g == null) return null;
+        return { L, p, g, diff: (alt - L * tanDown) - g };
+      };
+
+      // Scan L geometrically from 5 m to 12000 m to bracket the first terrain intersection along the line of sight.
+      // Because samplePilotDem3d guarantees alt >= dem + 18 within 12 m in all 360 deg, diff(5) > 0 always holds.
+      let hitPos = null, hitG = null, lastLoaded = null;
+      let prev = rayEval(5);
+      if (prev) lastLoaded = prev;
+      let L = 5;
+      for (let i = 0; i < 32; i++) {
+        L = Math.min(12000, L * 1.28);
+        const curS = rayEval(L);
+        if (!curS) continue;
+        lastLoaded = curS;
+        if (prev && prev.diff > 0 && curS.diff <= 0) {
+          // 12 steps of binary search -> < 0.05 m precision; keep best = lo (guaranteed g < alt on steep cliffs!)
+          let lo = prev.L, hi = curS.L, best = prev;
+          for (let b = 0; b < 12; b++) {
+            const mid = 0.5 * (lo + hi);
+            const mS = rayEval(mid);
+            if (!mS) { lo = mid; continue; }
+            if (mS.diff > 0) { lo = mid; best = mS; }
+            else { hi = mid; }
+          }
+          hitPos = best.p;
+          hitG = best.g;
+          break;
+        }
+        prev = curS;
+        if (L >= 12000) break;
+      }
+      if (!hitPos) {
+        // Ray stays above terrain to 12000 m (open valley / horizon): prefer loaded DEM at 8000 m, else furthest loaded DEM sample
+        const p8 = destPoint(lat, lng, bearing, 8000);
+        const g8 = groundAt3d(p8[0], p8[1], baseTz);
+        if (g8 != null) {
+          hitPos = p8; hitG = g8;
+        } else if (lastLoaded) {
+          hitPos = lastLoaded.p; hitG = lastLoaded.g;
+        } else {
+          hitPos = destPoint(lat, lng, bearing, 1000);
+          hitG = Math.max(0, alt - 1000 * tanDown);
         }
       }
-      const alt = smoothCamAlt;
-      lastCamClamp = { trueAlt: Math.round(altTrue), camAlt: Math.round(alt), dem: maxLocalDem != null ? Math.round(maxLocalDem) : null };
 
-      // Search along bearing for a ground look-at point whose natural terrain elevation gives ~78-82 deg pitch.
-      // CRITICAL: omit altitudeTo in calculateCameraOptionsFromTo so MapLibre anchors center on its own native terrain elevation
-      // (passing a mismatched altitudeTo shifts the camera vertically underground on jumpTo!).
-      const wantDownDeg = Math.max(8, 90 - desiredPitch);
-      const dists = [450, 750, 1100, 1600, 2300, 3200, 4400, 6000];
-      let bestPos = destPoint(lat, lng, bearing, 1600);
-      let bestErr = Infinity;
-      let foundGround = false;
-      for (let i = 0; i < dists.length; i++) {
-        const d = dists[i];
-        const p = destPoint(lat, lng, bearing, d);
-        const g = terrainAt3d(p[0], p[1]);
-        if (g == null || g >= alt - 25) continue;
-        const downDeg = Math.atan2(alt - g, d) * R2D;
-        const err = Math.abs(downDeg - wantDownDeg);
-        if (err < bestErr) { bestErr = err; bestPos = p; foundGround = true; }
-      }
       const fromLL = new maplibregl.LngLat(lng, lat);
-      const toLL = new maplibregl.LngLat(bestPos[1], bestPos[0]);
-      const opts = foundGround
-        ? map.calculateCameraOptionsFromTo(fromLL, alt, toLL)
-        : map.calculateCameraOptionsFromTo(fromLL, alt, toLL, alt - 1600 * Math.tan(wantDownDeg * D2R));
-      const pitch = Math.max(30, Math.min(82, isFinite(opts.pitch) ? opts.pitch : desiredPitch));
-      const zoom = Math.max(1, Math.min(20, isFinite(opts.zoom) ? opts.zoom : 14));
-      const center = opts.center ? [opts.center.lng ?? opts.center[0], opts.center.lat ?? opts.center[1]] : [tPos[1], tPos[0]];
+      const toLL = new maplibregl.LngLat(hitPos[1], hitPos[0]);
+      const altToUse = (hitG != null && isFinite(hitG) && hitG < alt - 0.5) ? hitG : (alt - 1);
+      const mercScale = Math.cos(hitPos[0] * D2R) / Math.cos(lat * D2R);
+      const altMerc = altToUse + (alt - altToUse) / mercScale;
+      const opts = map.calculateCameraOptionsFromTo(fromLL, altMerc, toLL, altToUse);
+      const pitch = Math.max(30, Math.min(83, isFinite(opts.pitch) ? opts.pitch : desiredPitch));
+      const zoom = Math.max(1, Math.min(23.5, isFinite(opts.zoom) ? opts.zoom : 14));
+      const center = opts.center ? [opts.center.lng ?? opts.center[0], opts.center.lat ?? opts.center[1]] : [hitPos[1], hitPos[0]];
       const finalBearing = isFinite(opts.bearing) ? ((opts.bearing % 360) + 360) % 360 : bearing;
 
-      camPlaced = { center, zoom, pitch, bearing: finalBearing, lat, lng, alt: altTrue, hdg, tilt, camAlt: alt };
       const guardWasBusy = camGuardBusy;
       camGuardBusy = true;
       try {
         map.jumpTo({ center, zoom, pitch, bearing: finalBearing });
       } finally { camGuardBusy = guardWasBusy; }
-      window.__cam3d = { lat, lng, alt: Math.round(alt), zoom: +map.getZoom().toFixed(3), pitch: +map.getPitch().toFixed(1), fov: +(tr.fov || FOV3D_DEG).toFixed(1), native: true };
+
+      camPlaced = { center, zoom, pitch, bearing: finalBearing, lat, lng, alt: altTrue, hdg, tilt, camAlt: alt, fov: fov3dCur, elevUsed: altToUse, elevFixCount: 0 };
+      const tr = map.transform;
+      window.__cam3d = {
+        lat, lng,
+        alt: Math.round(alt),
+        zoom: +map.getZoom().toFixed(3),
+        pitch: +map.getPitch().toFixed(1),
+        fov: +(tr.fov || fov3dCur).toFixed(1),
+        native: true
+      };
     }
 
-    // Revert any residual gesture/inertia back to the pilot camera without mutating tr.elevation
+    // Revert any residual gesture/inertia back to the pilot camera without mutating tr.elevation or fighting optical FOV zoom
     function guardCamera3d() {
       if (!is3d || !camPlaced || camGuardBusy) return;
+      applyFov3d(fov3dCur);
       const c = map.getCenter();
       const db = Math.abs(((map.getBearing() - camPlaced.bearing + 540) % 360) - 180);
       const moved = Math.abs(c.lng - camPlaced.center[0]) > 2e-6 || Math.abs(c.lat - camPlaced.center[1]) > 2e-6;
@@ -7858,25 +7962,27 @@ backdrop-filter: blur(4px);
     function frame3d(now) {
       rafId = 0;
       if (!is3d) return;
-      const dt = Math.min(0.08, (now - lastT) / 1000); lastT = now;
+      const dt = Math.max(0.012, Math.min(0.12, (now - lastT) / 1000)); lastT = now;
       const t = targetPose();
       applyStillDeadband3d(t);
       const kPos = 1 - Math.exp(-8 * dt);
       const kHdg = 1 - Math.exp(-12 * dt);
+      const kFov = 1 - Math.exp(-14 * dt);
       const prevLat = cur.lat, prevLng = cur.lng;
       cur.lat += (t.lat - cur.lat) * kPos;
       cur.lng += (t.lng - cur.lng) * kPos;
       cur.alt += (t.alt - cur.alt) * kPos;
       cur.hdg = angLerp(cur.hdg, t.hdg, kHdg);
       cur.tilt += (t.tilt - cur.tilt) * kPos;
+      fov3dCur += (fov3dTarget - fov3dCur) * kFov;
+      if (Math.abs(fov3dTarget - fov3dCur) < 0.03) fov3dCur = fov3dTarget;
 
       scene3dLayer.pilotAlt = cur.alt;
-      const camKey = cur.lat.toFixed(6) + "|" + cur.lng.toFixed(6) + "|" + cur.alt.toFixed(1) + "|" + cur.hdg.toFixed(2) + "|" + cur.tilt.toFixed(2);
-      const altSettling = smoothCamAlt != null && lastCamClamp && Math.abs(smoothCamAlt - Math.max(cur.alt, (lastCamClamp.dem || 0) + 45)) > 0.4;
-      if (camKey !== lastCamKey || altSettling) {
+      const camKey = cur.lat.toFixed(6) + "|" + cur.lng.toFixed(6) + "|" + cur.alt.toFixed(1) + "|" + cur.hdg.toFixed(2) + "|" + cur.tilt.toFixed(2) + "|" + fov3dCur.toFixed(2);
+      if (camKey !== lastCamKey) {
         lastCamKey = camKey;
         lastCamMoveMs = now;
-        placeCamera3d(cur.lat, cur.lng, cur.alt, cur.hdg, cur.tilt, dt);
+        placeCamera3d(cur.lat, cur.lng, cur.alt, cur.hdg, cur.tilt);
         if (cur.lat !== prevLat || cur.lng !== prevLng) scene3dLayer.rebuildCables(false);
         updateBuddies3dHud(false);
       }
@@ -7886,7 +7992,8 @@ backdrop-filter: blur(4px);
         Math.abs(t.lng - cur.lng) < 1e-6 &&
         Math.abs(t.alt - cur.alt) < 0.2 &&
         Math.abs(angDiff(cur.hdg, t.hdg)) < 0.05 &&
-        Math.abs(t.tilt - cur.tilt) < 0.05;
+        Math.abs(t.tilt - cur.tilt) < 0.05 &&
+        Math.abs(fov3dTarget - fov3dCur) < 0.04;
       if (!settled) rafId = requestAnimationFrame(frame3d);
       else updateBuddies3dHud(true);
     }
@@ -7944,7 +8051,11 @@ backdrop-filter: blur(4px);
       }
 
       map.setMaxPitch(84);
-      map.transform.fov = FOV3D_DEG;
+      map.setMaxZoom(24);
+      fov3dCur = fov3dTarget = FOV3D_DEFAULT;
+      zoom3dPresetIdx = 0;
+      applyFov3d(fov3dCur);
+      updateZoom3dPill();
       map.setTerrain({ source: "terrain-dem", exaggeration: 1.0 });
       try {
         map.setSky({
@@ -7967,12 +8078,12 @@ backdrop-filter: blur(4px);
       if (recEl) recEl.style.display = "none";
       const zi = document.getElementById("btnZoomIn");
       if (zi && zi.parentElement) zi.parentElement.style.display = "none";
+      if (btnZoom3d) btnZoom3d.style.display = "inline-flex";
       if (hud3d) hud3d.style.display = "block";
 
       const t = targetPose();
       cur.lat = t.lat; cur.lng = t.lng; cur.alt = t.alt; cur.hdg = t.hdg; cur.tilt = t.tilt;
       lastCamKey = "";
-      smoothCamAlt = null;
       scene3dLayer.pilotAlt = cur.alt;
       placeCamera3d(cur.lat, cur.lng, cur.alt, cur.hdg, cur.tilt);
       scene3dLayer.rebuildAirspaces();
@@ -7995,6 +8106,9 @@ backdrop-filter: blur(4px);
       overridePose = null;
       if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
       if (btn3d) btn3d.classList.remove("on");
+      if (btnZoom3d) btnZoom3d.style.display = "none";
+      fov3dCur = fov3dTarget = FOV3D_DEFAULT;
+      zoom3dPresetIdx = 0;
       if (hud3d) { hud3d.style.display = "none"; syncBuddyPills([]); }
       lastBuddiesState = [];
 
@@ -8002,6 +8116,7 @@ backdrop-filter: blur(4px);
       try { map.setTerrain(null); } catch (_) {}
       try { map.setSky({}); } catch (_) {}
       map.setMaxPitch(0);
+      map.setMaxZoom(18.5);
       map.transform.fov = (saved2d && saved2d.fov) ? saved2d.fov : 36.86989764584402;
 
       syncLayersFor3d(false);
@@ -8025,16 +8140,96 @@ backdrop-filter: blur(4px);
       });
     }
 
+    if (btnZoom3d) {
+      btnZoom3d.addEventListener("click", () => {
+        if (!is3d) return;
+        zoom3dPresetIdx = (zoom3dPresetIdx + 1) % ZOOM3D_PRESETS.length;
+        fov3dTarget = ZOOM3D_PRESETS[zoom3dPresetIdx].fov;
+        updateZoom3dPill();
+        kick3d();
+      });
+    }
+
+    // Smooth 2-finger optical pinch zoom on 3D canvas (pure FOV zoom, ZERO eye position shift)
+    const mapEl3d = document.getElementById("map");
+    let pinchStartDist3d = 0, pinchStartFov3d = FOV3D_DEFAULT;
+    if (mapEl3d) {
+      const touchDist = (t0, t1) => Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY);
+      mapEl3d.addEventListener("touchstart", (e) => {
+        if (!is3d || e.touches.length !== 2) { pinchStartDist3d = 0; return; }
+        pinchStartDist3d = touchDist(e.touches[0], e.touches[1]);
+        pinchStartFov3d = fov3dTarget;
+      }, { passive: true });
+      mapEl3d.addEventListener("touchmove", (e) => {
+        if (!is3d || e.touches.length !== 2 || pinchStartDist3d < 10) return;
+        e.preventDefault();
+        const scale = touchDist(e.touches[0], e.touches[1]) / pinchStartDist3d;
+        const newTan = Math.tan(pinchStartFov3d * D2R * 0.5) / Math.max(0.25, Math.min(4, scale));
+        const newFov = Math.max(FOV3D_MIN, Math.min(FOV3D_MAX, 2 * Math.atan(newTan) * R2D));
+        fov3dTarget = newFov;
+        fov3dCur = newFov;
+        lastCamKey = "";
+        updateZoom3dPill();
+        placeCamera3d(cur.lat, cur.lng, cur.alt, cur.hdg, cur.tilt);
+      }, { passive: false });
+      const endPinch3d = () => { pinchStartDist3d = 0; };
+      mapEl3d.addEventListener("touchend", endPinch3d, { passive: true });
+      mapEl3d.addEventListener("touchcancel", endPinch3d, { passive: true });
+    }
+
     map.on("moveend", () => { guardCamera3d(); });
     map.on("pitchend", () => { guardCamera3d(); });
+    // Bounded sync when MapLibre updates its own native transform.elevation on render / sourcedata / idle (NEVER mutates tr.elevation)
+    function syncElev3d() {
+      if (!is3d || !camPlaced || camGuardBusy || camPlaced.elevFixCount >= 4) return;
+      const trElev = map.transform.elevation;
+      if (!isFinite(trElev) || trElev <= 1 || trElev >= camPlaced.camAlt - 0.5) return;
+      const toLL = new maplibregl.LngLat(camPlaced.center[0], camPlaced.center[1]);
+      const liveElev = map.terrain ? map.terrain.getElevationForLngLatZoom(toLL, map.transform.tileZoom) : trElev;
+      if (!isFinite(liveElev) || Math.abs(trElev - liveElev) > 0.25) return;
+      const hijacked = Math.abs(map.getPitch() - camPlaced.pitch) > 0.08 || Math.abs(map.getZoom() - camPlaced.zoom) > 0.005;
+      if (Math.abs(trElev - camPlaced.elevUsed) <= 0.25 && !hijacked) return;
+      const nextCount = camPlaced.elevFixCount + 1;
+      if (Math.abs(trElev - camPlaced.elevUsed) > 15 && nextCount <= 2) {
+        // Large DEM tile update (e.g. newly loaded tile): re-solve full ray intersection so pitch stays locked at desiredPitch
+        placeCamera3d(cur.lat, cur.lng, cur.alt, cur.hdg, cur.tilt);
+        if (camPlaced) camPlaced.elevFixCount = nextCount;
+        return;
+      }
+      camPlaced.elevFixCount = nextCount;
+      camPlaced.elevUsed = trElev;
+      const fromLL = new maplibregl.LngLat(camPlaced.lng, camPlaced.lat);
+      applyFov3d(fov3dCur);
+      const mercScale = Math.cos(camPlaced.center[1] * D2R) / Math.cos(camPlaced.lat * D2R);
+      const altMerc = trElev + (camPlaced.camAlt - trElev) / mercScale;
+      const opts = map.calculateCameraOptionsFromTo(fromLL, altMerc, toLL, trElev);
+      const pitch = Math.max(30, Math.min(83, isFinite(opts.pitch) ? opts.pitch : camPlaced.pitch));
+      const zoom = Math.max(1, Math.min(23.5, isFinite(opts.zoom) ? opts.zoom : camPlaced.zoom));
+      const finalBearing = isFinite(opts.bearing) ? ((opts.bearing % 360) + 360) % 360 : camPlaced.bearing;
+      camPlaced.pitch = pitch;
+      camPlaced.zoom = zoom;
+      camPlaced.bearing = finalBearing;
+      camGuardBusy = true;
+      try {
+        map.jumpTo({ center: camPlaced.center, zoom, pitch, bearing: finalBearing });
+      } finally { camGuardBusy = false; }
+      if (window.__cam3d) {
+        window.__cam3d.zoom = +map.getZoom().toFixed(3);
+        window.__cam3d.pitch = +map.getPitch().toFixed(1);
+      }
+    }
+    map.on("render", syncElev3d);
+    map.on("sourcedata", (e) => { if (e && e.sourceId === "terrain-dem") syncElev3d(); });
 
     map.on("idle", () => {
       if (!is3d) return;
-      // After DEM tiles finish loading on idle, gently re-evaluate near-slope clearance ONCE (no render-loop jumping)
+      // After DEM tiles finish loading on idle, re-evaluate bearing-independent pilot DEM & native elevation sync once
       if (camPlaced) {
-        const demNow = sampleLocalDem3d(cur.lat, cur.lng, ((cur.hdg % 360) + 360) % 360);
-        if (demNow != null && (!lastCamClamp || lastCamClamp.dem == null || Math.abs(Math.round(demNow) - lastCamClamp.dem) > 8)) {
+        const demNow = samplePilotDem3d(cur.lat, cur.lng);
+        if (demNow != null && (!lastCamClamp || lastCamClamp.dem == null || Math.abs(Math.round(demNow) - lastCamClamp.dem) > 2)) {
           placeCamera3d(cur.lat, cur.lng, cur.alt, cur.hdg, cur.tilt);
+        } else {
+          syncElev3d();
         }
       }
       if (performance.now() - lastCamMoveMs < 250) {
@@ -8121,11 +8316,28 @@ backdrop-filter: blur(4px);
     };
     window.__getLayerVis = (ids) => Object.fromEntries(ids.map((id) => [id, map.getLayer(id) ? (map.getLayoutProperty(id, "visibility") || "visible") : "missing"]));
     window.__syncLayers3d = () => { if (is3d) { syncLayersFor3d(true); map.triggerRepaint(); } };
+    window.__set3dZoom = (fovOrLabel) => {
+      let target = FOV3D_DEFAULT;
+      if (typeof fovOrLabel === "string") {
+        const found = ZOOM3D_PRESETS.find((p) => p.label === fovOrLabel);
+        if (found) { target = found.fov; zoom3dPresetIdx = ZOOM3D_PRESETS.indexOf(found); }
+      } else if (typeof fovOrLabel === "number" && isFinite(fovOrLabel)) {
+        target = Math.max(FOV3D_MIN, Math.min(FOV3D_MAX, fovOrLabel));
+      }
+      fov3dTarget = target;
+      fov3dCur = target;
+      lastCamKey = "";
+      updateZoom3dPill();
+      if (is3d) {
+        placeCamera3d(cur.lat, cur.lng, cur.alt, cur.hdg, cur.tilt);
+        map.triggerRepaint();
+      }
+      return { fov: +fov3dCur.toFixed(2), label: btnZoom3d ? btnZoom3d.textContent : formatZoom3dLabel(fov3dCur) };
+    };
     window.__set3dPose = (lat, lng, alt, hdg, tilt) => {
       overridePose = { lat, lng, alt, hdg, tilt: tilt != null ? tilt : DEFAULT_TILT };
       cur.lat = lat; cur.lng = lng; cur.alt = alt; cur.hdg = hdg; cur.tilt = overridePose.tilt;
       lastCamKey = "";
-      smoothCamAlt = null;
       if (is3d) {
         scene3dLayer.pilotAlt = alt;
         placeCamera3d(lat, lng, alt, hdg, cur.tilt);
@@ -8139,6 +8351,12 @@ backdrop-filter: blur(4px);
     window.__get3dState = () => ({
       active: is3d,
       clamp: lastCamClamp,
+      fov: +fov3dCur.toFixed(2),
+      zoomLabel: btnZoom3d ? btnZoom3d.textContent : null,
+      eye: (is3d && map && map.transform && map.transform.getCameraPosition) ? (() => {
+        const cp = map.transform.getCameraPosition();
+        return { lat: cp.lngLat.lat, lng: cp.lngLat.lng, alt: cp.altitude };
+      })() : null,
       pending: { air: pendingAir3d, cab: pendingCab3d },
       cam: window.__cam3d || null,
       cables3d: window.__cables3d || null,
@@ -8189,3 +8407,4 @@ backdrop-filter: blur(4px);
 </script>
 </body>
 </html>
+
