@@ -88,8 +88,7 @@
     align-items: center;
     gap: 8px;
     background: var(--bg-hud);
-    backdrop-filter: blur(12px);
-    -webkit-backdrop-filter: blur(12px);
+-webkit-backdrop-filter: blur(12px);
     border: 1px solid var(--border-hud);
     border-radius: 16px;
     padding: 8px 10px;
@@ -241,8 +240,7 @@
     border-radius: 14px;
     border: 1px solid var(--border-hud);
     background: var(--bg-hud);
-    backdrop-filter: blur(10px);
-    -webkit-backdrop-filter: blur(10px);
+-webkit-backdrop-filter: blur(10px);
     color: #f8fafc;
     font-size: 21px;
     display: flex;
@@ -330,8 +328,7 @@
     gap: 6px;
     justify-content: space-between;
     background: var(--bg-hud);
-    backdrop-filter: blur(12px);
-    -webkit-backdrop-filter: blur(12px);
+-webkit-backdrop-filter: blur(12px);
     border: 1px solid var(--border-hud);
     border-radius: 16px;
     padding: 5px;
@@ -804,8 +801,7 @@
     border-radius: 22px !important;
     border: 2px solid rgba(56, 189, 248, 0.78) !important;
     background: rgba(9, 13, 20, 0.52) !important;
-    -webkit-backdrop-filter: blur(4px);
-    backdrop-filter: blur(4px);
+backdrop-filter: blur(4px);
     color: rgba(255, 255, 255, 0.96) !important;
     font-size: 22px !important;
     font-weight: 900 !important;
@@ -929,7 +925,7 @@
     background: rgba(15, 23, 42, 0.72);
     color: #fff;
     font-size: 12px; font-weight: 900; letter-spacing: 0.04em;
-    backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+-webkit-backdrop-filter: blur(8px);
     box-shadow: 0 3px 12px rgba(0,0,0,0.38);
     touch-action: manipulation; cursor: pointer;
   }
@@ -994,9 +990,8 @@
   .rot-pill {
     padding: 6px 14px !important;
     border: 1px solid rgba(255, 255, 255, 0.36) !important;
-    background: rgba(10, 15, 26, 0.72) !important;
-    backdrop-filter: blur(16px) saturate(160%) !important;
-    -webkit-backdrop-filter: blur(16px) saturate(160%) !important;
+    background: rgba(10, 15, 26, 0.86) !important;
+-webkit-backdrop-filter: blur(16px) saturate(160%) !important;
     box-shadow: 0 4px 16px rgba(0, 0, 0, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.14) !important;
     font-size: 11.5px !important;
     letter-spacing: 0.05em !important;
@@ -1018,9 +1013,8 @@
     min-height: 64px !important;
     border-radius: 20px !important;
     border: 1.5px solid rgba(56, 189, 248, 0.78) !important;
-    background: rgba(9, 13, 20, 0.60) !important;
-    backdrop-filter: blur(14px) saturate(150%) !important;
-    -webkit-backdrop-filter: blur(14px) saturate(150%) !important;
+    background: rgba(9, 13, 20, 0.82) !important;
+-webkit-backdrop-filter: blur(14px) saturate(150%) !important;
     box-shadow: 0 8px 24px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.14) !important;
     font-size: 20px !important;
   }
@@ -1029,9 +1023,8 @@
   .hud-flight {
     padding: 6px calc(10px + var(--safe-right)) calc(6px + var(--safe-bottom)) calc(10px + var(--safe-left)) !important;
     gap: 5px !important;
-    background: rgba(252, 253, 255, 0.92) !important;
-    backdrop-filter: blur(20px) saturate(180%);
-    -webkit-backdrop-filter: blur(20px) saturate(180%);
+    background: rgba(252, 253, 255, 0.96) !important;
+-webkit-backdrop-filter: blur(20px) saturate(180%);
     border-top: 0.5px solid rgba(15, 23, 42, 0.14) !important;
     box-shadow: 0 -4px 20px rgba(0, 0, 0, 0.16) !important;
   }
@@ -1292,7 +1285,9 @@
     position: absolute;
     left: 0;
     top: 0;
-    transform: translate(-50%, -135%);
+    left: 0;
+    top: 0;
+    transform: translate3d(-999px, -999px, 0) translate(-50%, -135%);
     padding: 3px 8px;
     border-radius: 999px;
     font-size: 11px;
@@ -1300,11 +1295,10 @@
     line-height: 1.2;
     white-space: nowrap;
     color: #f8fafc;
-    background: rgba(9, 13, 20, 0.84);
+    background: rgba(9, 13, 20, 0.90);
     border: 1.5px solid #38bdf8;
     box-shadow: 0 2px 10px rgba(0, 0, 0, 0.55);
-    backdrop-filter: blur(4px);
-    -webkit-backdrop-filter: blur(4px);
+-webkit-backdrop-filter: blur(4px);
     font-variant-numeric: tabular-nums;
     will-change: transform;
   }
@@ -1334,8 +1328,7 @@
     white-space: nowrap;
     box-shadow: 0 2px 8px rgba(0, 0, 0, 0.55);
     text-transform: none;
-    backdrop-filter: blur(4px);
-    -webkit-backdrop-filter: blur(4px);
+-webkit-backdrop-filter: blur(4px);
     pointer-events: none;
   }
   .as-pill .as-head {
@@ -2296,9 +2289,12 @@
     dragRotate: true,
     touchZoomRotate: true,
     attributionControl: false,
+    pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
+    antialias: false,
+    preserveDrawingBuffer: false,
     fadeDuration: 0,
-    maxTileCacheSize: 600,
-    maxTileCacheZoomLevels: 5,
+    maxTileCacheSize: 1200,
+    maxTileCacheZoomLevels: 6,
     collectResourceTiming: false,
     refreshExpiredTiles: false
   });
@@ -5154,6 +5150,7 @@
     window.__getWindStations = () => allWindStations;
     let windHudTimer = null;
     map.on("moveend", () => {
+      if (window.__is3dMode) return;
       if (windHudTimer) clearTimeout(windHudTimer);
       windHudTimer = setTimeout(updateNearestWindHud, 250);
     });
@@ -5165,12 +5162,13 @@
     const rotBtn = document.getElementById("btnRotMode");
     const rotNeedle = document.getElementById("rotNeedle");
     const rotLabel = document.getElementById("rotLabel");
+    const hdgArrow2El = document.getElementById("hdgArrow2");
     let lastRotLabelText = "";
 
     function updateRotUI() {
       const b = map.getBearing() || 0;
       if (rotNeedle) rotNeedle.style.transform = "rotate(" + (-b).toFixed(1) + "deg)";
-      { const ka = document.getElementById("hdgArrow2"); if (ka && typeof window.__kursArrowDeg === "function") ka.style.transform = "rotate(" + window.__kursArrowDeg(null) + "deg)"; }
+      if (hdgArrow2El && typeof window.__kursArrowDeg === "function") hdgArrow2El.style.transform = "rotate(" + window.__kursArrowDeg(null) + "deg)";
       if (rotLabel) {
         const nextTxt = rotMode === "course" ? "KURS ↑" : (rotMode === "north" ? "NORD ↑" : (Math.round(((b % 360) + 360) % 360) + "°"));
         if (nextTxt !== lastRotLabelText) {
@@ -6239,7 +6237,7 @@
   // ===== INTEGRATED 3D PILOT VIEW + 3D BUDDIES (ZERO OVERHEAD WHEN OFF) =====
   (function initInFlight3D() {
     const D2R = Math.PI / 180, R2D = 180 / Math.PI;
-    const DPR3D = Math.min(window.devicePixelRatio || 1, 1.25);
+    const DPR3D = Math.min(window.devicePixelRatio || 1, 2);
     const DEFAULT_TILT = -12;
     const btn3d = document.getElementById("btn3d");
     const hud3d = document.getElementById("buddies3dHud");
@@ -6257,7 +6255,8 @@
     let lastHudMs = 0;
     let overridePose = null; // only used by automated test hook __set3dPose
     let camGuardBusy = false, camGuardFixes = 0, camPlaced = null;
-    let lastProjMatrix = null;
+    const lastProjMatrix = new Float64Array(16);
+    let hasProjMatrix = false;
     let lastZOff = 0;
     let lastBuddiesState = [];
     const cur = { lat: 46.6863, lng: 7.8632, alt: 1400, hdg: 0, tilt: DEFAULT_TILT };
@@ -6428,10 +6427,10 @@
       out.push(
         aE[0], aE[1], aE[2], bE[0], bE[1], bE[2], -1,
         aE[0], aE[1], aE[2], bE[0], bE[1], bE[2],  1,
-        bE[0], bE[1], bE[2], aE[0], aE[1], aE[2], -1,
+        bE[0], bE[1], bE[2], aE[0], aE[1], aE[2], -2,
         aE[0], aE[1], aE[2], bE[0], bE[1], bE[2], -1,
-        bE[0], bE[1], bE[2], aE[0], aE[1], aE[2], -1,
-        bE[0], bE[1], bE[2], aE[0], aE[1], aE[2],  1
+        bE[0], bE[1], bE[2], aE[0], aE[1], aE[2], -2,
+        bE[0], bE[1], bE[2], aE[0], aE[1], aE[2],  2
       );
     }
 
@@ -6439,10 +6438,10 @@
       out.push(
         aE[0], aE[1], aE[2], bE[0], bE[1], bE[2], -1, r, g, b, a,
         aE[0], aE[1], aE[2], bE[0], bE[1], bE[2],  1, r, g, b, a,
-        bE[0], bE[1], bE[2], aE[0], aE[1], aE[2], -1, r, g, b, a,
+        bE[0], bE[1], bE[2], aE[0], aE[1], aE[2], -2, r, g, b, a,
         aE[0], aE[1], aE[2], bE[0], bE[1], bE[2], -1, r, g, b, a,
-        bE[0], bE[1], bE[2], aE[0], aE[1], aE[2], -1, r, g, b, a,
-        bE[0], bE[1], bE[2], aE[0], aE[1], aE[2],  1, r, g, b, a
+        bE[0], bE[1], bE[2], aE[0], aE[1], aE[2], -2, r, g, b, a,
+        bE[0], bE[1], bE[2], aE[0], aE[1], aE[2],  2, r, g, b, a
       );
     }
 
@@ -6528,23 +6527,41 @@
         this.uAlt = gl.getUniformLocation(pA, "u_alt");
         this.uZOffA = gl.getUniformLocation(pA, "u_zOff");
 
-        // Program 2: Uniform-color screen-extruded 3D ribbons (cables + airspace edges)
+        this.hasStencil = gl.getParameter(gl.STENCIL_BITS) > 0;
+
+        // Program 2: Anti-aliased screen-extruded 3D ribbons (cables, masts, shadows, airspace edges)
+        // Smooth edge feathering + gentle horizon distance fade + tiny clip-space Z-bias = zero subpixel flickering
         const vsR =
           "attribute vec3 a_pos; attribute vec3 a_other; attribute float a_side;" +
-          "uniform mat4 u_matrix; uniform vec2 u_vp; uniform float u_width; uniform float u_zOff;" +
+          "uniform mat4 u_matrix; uniform vec2 u_vp; uniform float u_width; uniform float u_aa; uniform float u_zOff; uniform float u_zBias; uniform vec2 u_camMerc; uniform vec2 u_fade;" +
+          "varying float v_side; varying float v_core; varying float v_fade;" +
           "void main(){" +
+          "  float totalW = u_width + u_aa;" +
+          "  float sgn = sign(a_side);" +
+          "  v_side = abs(a_side) > 1.5 ? -sgn : sgn;" +
+          "  v_core = u_width / max(totalW, 0.001);" +
+          "  v_fade = u_fade.y > u_fade.x ? (1.0 - 0.82 * smoothstep(u_fade.x, u_fade.y, length(a_pos.xy - u_camMerc))) : 1.0;" +
           "  vec4 cA = u_matrix * vec4(a_pos.x, a_pos.y, a_pos.z - u_zOff, 1.0);" +
           "  vec4 cB = u_matrix * vec4(a_other.x, a_other.y, a_other.z - u_zOff, 1.0);" +
           "  if (cB.w < 0.001) { float t = (cA.w - 0.001) / max(cA.w - cB.w, 0.0001); cB = mix(cA, cB, clamp(t, 0.0, 1.0)); }" +
-          "  vec2 nA = cA.xy / max(cA.w, 0.001);" +
+          "  float wSafe = max(cA.w, 0.001);" +
+          "  vec2 nA = cA.xy / wSafe;" +
           "  vec2 nB = cB.xy / max(cB.w, 0.001);" +
           "  vec2 d = (nB - nA) * u_vp;" +
           "  float l = length(d);" +
           "  vec2 perp = l > 0.0001 ? vec2(-d.y, d.x) / l : vec2(0.0, 1.0);" +
-          "  cA.xy += perp * a_side * (u_width / u_vp) * max(cA.w, 0.001);" +
+          "  cA.xy += perp * sgn * (totalW / u_vp) * wSafe;" +
+          "  cA.z -= u_zBias * wSafe;" +
           "  gl_Position = cA;" +
           "}";
-        const fsR = "precision mediump float; uniform vec4 u_color; void main(){ gl_FragColor = u_color; }";
+        const fsR =
+          "precision mediump float; uniform vec4 u_color; varying float v_side; varying float v_core; varying float v_fade;" +
+          "void main(){" +
+          "  float edge = 1.0 - smoothstep(v_core, 1.0, abs(v_side));" +
+          "  float a = edge * v_fade;" +
+          "  if (a < 0.015) discard;" +
+          "  gl_FragColor = u_color * a;" +
+          "}";
         const pR = gl.createProgram();
         gl.attachShader(pR, mk(gl.VERTEX_SHADER, vsR));
         gl.attachShader(pR, mk(gl.FRAGMENT_SHADER, fsR));
@@ -6556,28 +6573,42 @@
         this.uMR = gl.getUniformLocation(pR, "u_matrix");
         this.uVp = gl.getUniformLocation(pR, "u_vp");
         this.uW = gl.getUniformLocation(pR, "u_width");
+        this.uAA = gl.getUniformLocation(pR, "u_aa");
         this.uCR = gl.getUniformLocation(pR, "u_color");
         this.uZOffR = gl.getUniformLocation(pR, "u_zOff");
+        this.uZBiasR = gl.getUniformLocation(pR, "u_zBias");
+        this.uCamMercR = gl.getUniformLocation(pR, "u_camMerc");
+        this.uFadeR = gl.getUniformLocation(pR, "u_fade");
 
-        // Program 3: Per-vertex colored 3D ribbons (Buddy 3D climb/sink tracks)
+        // Program 3: Anti-aliased per-vertex colored 3D ribbons (Own & Buddy 3D climb/sink tracks)
         const vsRC =
           "attribute vec3 a_pos; attribute vec3 a_other; attribute float a_side; attribute vec4 a_col;" +
-          "uniform mat4 u_matrix; uniform vec2 u_vp; uniform float u_width; uniform float u_zOff;" +
-          "varying vec4 v_col;" +
+          "uniform mat4 u_matrix; uniform vec2 u_vp; uniform float u_width; uniform float u_aa; uniform float u_zOff;" +
+          "varying vec4 v_col; varying float v_side; varying float v_core;" +
           "void main(){" +
-          "  v_col = a_col;" +
+          "  float totalW = u_width + u_aa;" +
+          "  float sgn = sign(a_side);" +
+          "  v_col = a_col; v_side = abs(a_side) > 1.5 ? -sgn : sgn; v_core = u_width / max(totalW, 0.001);" +
           "  vec4 cA = u_matrix * vec4(a_pos.x, a_pos.y, a_pos.z - u_zOff, 1.0);" +
           "  vec4 cB = u_matrix * vec4(a_other.x, a_other.y, a_other.z - u_zOff, 1.0);" +
           "  if (cB.w < 0.001) { float t = (cA.w - 0.001) / max(cA.w - cB.w, 0.0001); cB = mix(cA, cB, clamp(t, 0.0, 1.0)); }" +
-          "  vec2 nA = cA.xy / max(cA.w, 0.001);" +
+          "  float wSafe = max(cA.w, 0.001);" +
+          "  vec2 nA = cA.xy / wSafe;" +
           "  vec2 nB = cB.xy / max(cB.w, 0.001);" +
           "  vec2 d = (nB - nA) * u_vp;" +
           "  float l = length(d);" +
           "  vec2 perp = l > 0.0001 ? vec2(-d.y, d.x) / l : vec2(0.0, 1.0);" +
-          "  cA.xy += perp * a_side * (u_width / u_vp) * max(cA.w, 0.001);" +
+          "  cA.xy += perp * sgn * (totalW / u_vp) * wSafe;" +
           "  gl_Position = cA;" +
           "}";
-        const fsRC = "precision mediump float; varying vec4 v_col; void main(){ gl_FragColor = vec4(v_col.rgb * v_col.a, v_col.a); }";
+        const fsRC =
+          "precision mediump float; varying vec4 v_col; varying float v_side; varying float v_core;" +
+          "void main(){" +
+          "  float edge = 1.0 - smoothstep(v_core, 1.0, abs(v_side));" +
+          "  float a = v_col.a * edge;" +
+          "  if (a < 0.015) discard;" +
+          "  gl_FragColor = vec4(v_col.rgb * a, a);" +
+          "}";
         const pRC = gl.createProgram();
         gl.attachShader(pRC, mk(gl.VERTEX_SHADER, vsRC));
         gl.attachShader(pRC, mk(gl.FRAGMENT_SHADER, fsRC));
@@ -6590,6 +6621,7 @@
         this.uMRC = gl.getUniformLocation(pRC, "u_matrix");
         this.uVpRC = gl.getUniformLocation(pRC, "u_vp");
         this.uWRC = gl.getUniformLocation(pRC, "u_width");
+        this.uAARC = gl.getUniformLocation(pRC, "u_aa");
         this.uZOffRC = gl.getUniformLocation(pRC, "u_zOff");
 
         // Program 4: 3D Buddy beacons/diamonds (depth-tested against 3D terrain!)
@@ -6971,7 +7003,13 @@
         const trE = map.transform.elevation || 0;
         const cLat = map.getCenter().lat;
         const zOff = trE * maplibregl.MercatorCoordinate.fromLngLat([cur.lng, cLat], 1).z;
-        lastProjMatrix = Float64Array.from(matrix);
+        const camM = maplibregl.MercatorCoordinate.fromLngLat([cur.lng, cur.lat], 0);
+        const mPerUnit = 40075016.686 * Math.cos(cur.lat * D2R);
+        const cabFadeStart = 4800 / mPerUnit;
+        const cabFadeEnd = 9600 / mPerUnit;
+        const aaPx = 1.25 * DPR3D;
+        lastProjMatrix.set(matrix);
+        hasProjMatrix = true;
         lastZOff = zOff;
 
         gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
@@ -6985,7 +7023,11 @@
             gl.uniformMatrix4fv(this.uMR, false, matrix);
             gl.uniform1f(this.uZOffR, zOff);
             gl.uniform2f(this.uVp, vpW, vpH);
-            gl.uniform1f(this.uW, 1.4 * DPR3D);
+            gl.uniform1f(this.uAA, aaPx);
+            gl.uniform1f(this.uZBiasR, 0.00005);
+            gl.uniform2f(this.uCamMercR, camM.x, camM.y);
+            gl.uniform2f(this.uFadeR, 0.0, 0.0);
+            gl.uniform1f(this.uW, 1.3 * DPR3D);
             gl.uniform4f(this.uCR, 0.62 * 0.62, 0.72 * 0.62, 0.70 * 0.62, 0.62);
             gl.bindBuffer(gl.ARRAY_BUFFER, this.ibuf);
             gl.enableVertexAttribArray(this.rPos); gl.vertexAttribPointer(this.rPos, 3, gl.FLOAT, false, 28, 0);
@@ -7001,16 +7043,14 @@
             gl.enableVertexAttribArray(this.vPos); gl.vertexAttribPointer(this.vPos, 3, gl.FLOAT, false, 28, 0);
             gl.enableVertexAttribArray(this.vCol); gl.vertexAttribPointer(this.vCol, 4, gl.FLOAT, false, 28, 12);
             gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1.0, 2.0);
-            // INF-15: draw every screen pixel of the translucent airspace volumes only ONCE per frame (stencil),
-            // so overlapping front/back walls, stacked neighbour zones and shared faces no longer create
-            // darker vertical bands or flicker while the camera moves.
-            const useStencil = !window.__noAirStencil && gl.getParameter(gl.STENCIL_BITS) > 0;
+            // Single-pass stencil: every screen pixel of translucent airspace volumes is drawn at most ONCE per frame
+            const useStencil = !window.__noAirStencil && this.hasStencil;
             if (useStencil) {
-              gl.stencilMask(0xFF); // must be set BEFORE clear, otherwise the clear is masked and stale stencil values hide walls
+              gl.stencilMask(0xFF);
               gl.clearStencil(0); gl.clear(gl.STENCIL_BUFFER_BIT);
               gl.enable(gl.STENCIL_TEST);
               gl.stencilFunc(gl.EQUAL, 0, 0xFF);
-              gl.stencilOp(gl.KEEP, gl.KEEP, gl.INCR); // ref is 0: mark covered pixels with 1
+              gl.stencilOp(gl.KEEP, gl.KEEP, gl.INCR);
             }
             gl.drawArrays(gl.TRIANGLES, 0, this.wcount);
             if (useStencil) { gl.disable(gl.STENCIL_TEST); gl.stencilOp(gl.KEEP, gl.KEEP, gl.KEEP); }
@@ -7021,6 +7061,10 @@
             gl.uniformMatrix4fv(this.uMR, false, matrix);
             gl.uniform1f(this.uZOffR, zOff);
             gl.uniform2f(this.uVp, vpW, vpH);
+            gl.uniform1f(this.uAA, aaPx);
+            gl.uniform1f(this.uZBiasR, 0.00006);
+            gl.uniform2f(this.uCamMercR, camM.x, camM.y);
+            gl.uniform2f(this.uFadeR, 0.0, 0.0);
             gl.enableVertexAttribArray(this.rPos); gl.enableVertexAttribArray(this.rOther); gl.enableVertexAttribArray(this.rSide);
           }
           if (this.vcount) {
@@ -7033,7 +7077,7 @@
             gl.drawArrays(gl.TRIANGLES, 0, this.vcount);
           }
           if (this.lcount) {
-            gl.uniform1f(this.uW, 2.2 * DPR3D);
+            gl.uniform1f(this.uW, 2.0 * DPR3D);
             gl.uniform4f(this.uCR, 0.98 * 0.92, 0.26 * 0.92, 0.26 * 0.92, 0.92);
             gl.bindBuffer(gl.ARRAY_BUFFER, this.lbuf);
             gl.vertexAttribPointer(this.rPos, 3, gl.FLOAT, false, 28, 0);
@@ -7043,45 +7087,49 @@
           }
         }
 
-        // 2. Suspended 3D BAZL Cables: ground shadow + vertical end masts (v512) + clean red cable
+        // 2. Suspended 3D BAZL Cables: anti-aliased ribbons + gentle horizon distance fade + terrain Z-bias
         if (bazlEnabled && (this.ccount || this.cmcount || this.cscount)) {
           gl.useProgram(this.pR);
           gl.uniformMatrix4fv(this.uMR, false, matrix);
           gl.uniform1f(this.uZOffR, zOff);
           gl.uniform2f(this.uVp, vpW, vpH);
-          gl.bindBuffer(gl.ARRAY_BUFFER, this.cbuf);
-          gl.enableVertexAttribArray(this.rPos); gl.vertexAttribPointer(this.rPos, 3, gl.FLOAT, false, 28, 0);
-          gl.enableVertexAttribArray(this.rOther); gl.vertexAttribPointer(this.rOther, 3, gl.FLOAT, false, 28, 12);
-          gl.enableVertexAttribArray(this.rSide); gl.vertexAttribPointer(this.rSide, 1, gl.FLOAT, false, 28, 24);
+          gl.uniform1f(this.uAA, aaPx);
+          gl.uniform2f(this.uCamMercR, camM.x, camM.y);
+          gl.uniform2f(this.uFadeR, cabFadeStart, cabFadeEnd);
+          gl.enableVertexAttribArray(this.rPos);
+          gl.enableVertexAttribArray(this.rOther);
+          gl.enableVertexAttribArray(this.rSide);
 
-          // v512: ground-projection shadow directly beneath the cable
+          // Ground-projection shadow directly beneath the cable
           if (this.cscount) {
+            gl.uniform1f(this.uZBiasR, 0.00018);
             gl.bindBuffer(gl.ARRAY_BUFFER, this.csbuf);
             gl.vertexAttribPointer(this.rPos, 3, gl.FLOAT, false, 28, 0);
             gl.vertexAttribPointer(this.rOther, 3, gl.FLOAT, false, 28, 12);
             gl.vertexAttribPointer(this.rSide, 1, gl.FLOAT, false, 28, 24);
-            gl.uniform1f(this.uW, 2.6 * DPR3D);
-            gl.uniform4f(this.uCR, 0.02, 0.02, 0.03, 0.8);
+            gl.uniform1f(this.uW, 2.2 * DPR3D);
+            gl.uniform4f(this.uCR, 0.02 * 0.72, 0.02 * 0.72, 0.03 * 0.72, 0.72);
             gl.drawArrays(gl.TRIANGLES, 0, this.cscount);
           }
-          // v512: vertical masts from terrain up to the cable at each end point
+          // Vertical masts from terrain up to the cable at each end point
           if (this.cmcount) {
+            gl.uniform1f(this.uZBiasR, 0.00009);
             gl.bindBuffer(gl.ARRAY_BUFFER, this.cmbuf);
             gl.vertexAttribPointer(this.rPos, 3, gl.FLOAT, false, 28, 0);
             gl.vertexAttribPointer(this.rOther, 3, gl.FLOAT, false, 28, 12);
             gl.vertexAttribPointer(this.rSide, 1, gl.FLOAT, false, 28, 24);
-            gl.uniform1f(this.uW, 2.2 * DPR3D);
-            gl.uniform4f(this.uCR, 0.16, 0.18, 0.22, 0.92);
+            gl.uniform1f(this.uW, 1.8 * DPR3D);
+            gl.uniform4f(this.uCR, 0.16 * 0.90, 0.18 * 0.90, 0.22 * 0.90, 0.90);
             gl.drawArrays(gl.TRIANGLES, 0, this.cmcount);
           }
-
-          // v511: clean simple red cable line, no outline/casing pass
+          // Crisp anti-aliased red cable ribbon (exact official BAZL 3D endpoints)
           if (this.ccount) {
+            gl.uniform1f(this.uZBiasR, 0.00009);
             gl.bindBuffer(gl.ARRAY_BUFFER, this.cbuf);
             gl.vertexAttribPointer(this.rPos, 3, gl.FLOAT, false, 28, 0);
             gl.vertexAttribPointer(this.rOther, 3, gl.FLOAT, false, 28, 12);
             gl.vertexAttribPointer(this.rSide, 1, gl.FLOAT, false, 28, 24);
-            gl.uniform1f(this.uW, 2.6 * DPR3D);
+            gl.uniform1f(this.uW, 2.3 * DPR3D);
             gl.uniform4f(this.uCR, 0.94, 0.17, 0.17, 1.0);
             gl.drawArrays(gl.TRIANGLES, 0, this.ccount);
           }
@@ -7093,7 +7141,8 @@
           gl.uniformMatrix4fv(this.uMRC, false, matrix);
           gl.uniform1f(this.uZOffRC, zOff);
           gl.uniform2f(this.uVpRC, vpW, vpH);
-          gl.uniform1f(this.uWRC, 4.2 * DPR3D);
+          gl.uniform1f(this.uWRC, 3.6 * DPR3D);
+          gl.uniform1f(this.uAARC, aaPx);
           gl.bindBuffer(gl.ARRAY_BUFFER, this.mtbuf);
           gl.enableVertexAttribArray(this.rcPos); gl.vertexAttribPointer(this.rcPos, 3, gl.FLOAT, false, 44, 0);
           gl.enableVertexAttribArray(this.rcOther); gl.vertexAttribPointer(this.rcOther, 3, gl.FLOAT, false, 44, 12);
@@ -7108,7 +7157,8 @@
           gl.uniformMatrix4fv(this.uMRC, false, matrix);
           gl.uniform1f(this.uZOffRC, zOff);
           gl.uniform2f(this.uVpRC, vpW, vpH);
-          gl.uniform1f(this.uWRC, 3.6 * DPR3D);
+          gl.uniform1f(this.uWRC, 3.2 * DPR3D);
+          gl.uniform1f(this.uAARC, aaPx);
           gl.bindBuffer(gl.ARRAY_BUFFER, this.btbuf);
           gl.enableVertexAttribArray(this.rcPos); gl.vertexAttribPointer(this.rcPos, 3, gl.FLOAT, false, 44, 0);
           gl.enableVertexAttribArray(this.rcOther); gl.vertexAttribPointer(this.rcOther, 3, gl.FLOAT, false, 44, 12);
@@ -7127,11 +7177,16 @@
           gl.enableVertexAttribArray(this.bPos); gl.vertexAttribPointer(this.bPos, 3, gl.FLOAT, false, 36, 0);
           gl.enableVertexAttribArray(this.bOff); gl.vertexAttribPointer(this.bOff, 2, gl.FLOAT, false, 36, 12);
           gl.enableVertexAttribArray(this.bCol); gl.vertexAttribPointer(this.bCol, 4, gl.FLOAT, false, 36, 20);
-          gl.uniform1f(this.uSzB, 16.0 * DPR3D);
+          gl.uniform1f(this.uSzB, 14.0 * DPR3D);
           gl.drawArrays(gl.TRIANGLES, 0, this.bcount);
         }
 
+        // Clean WebGL state restore so MapLibre tiles and our custom 3D layer never fight
+        gl.disable(gl.STENCIL_TEST);
+        gl.disable(gl.POLYGON_OFFSET_FILL);
+        gl.stencilMask(0xFF);
         gl.depthMask(true);
+        gl.bindBuffer(gl.ARRAY_BUFFER, null);
       }
     };
 
@@ -7148,7 +7203,7 @@
     }
 
     function project3dPoint(lng, lat, altM) {
-      if (!lastProjMatrix) return null;
+      if (!hasProjMatrix) return null;
       const m = lastProjMatrix;
       const c = maplibregl.MercatorCoordinate.fromLngLat([lng, lat], altM);
       const x = c.x, y = c.y, z = c.z - lastZOff;
@@ -7158,8 +7213,9 @@
       if (cw <= 0.0001) return null;
       const ndcX = cx / cw, ndcY = cy / cw;
       if (Math.abs(ndcX) > 1.05 || Math.abs(ndcY) > 1.05) return null;
-      const rect = map.getCanvas().getBoundingClientRect();
-      return { x: (ndcX * 0.5 + 0.5) * rect.width, y: (0.5 - ndcY * 0.5) * rect.height };
+      const w = map.transform.width || window.innerWidth || 393;
+      const h = map.transform.height || window.innerHeight || 852;
+      return { x: (ndcX * 0.5 + 0.5) * w, y: (0.5 - ndcY * 0.5) * h };
     }
 
     const pillEls = new Map(); // buddy id -> persistent pill element
@@ -7175,8 +7231,7 @@
           hud3d.appendChild(el);
         }
         if (el.className !== sp.cls) el.className = sp.cls;
-        if (el.style.left !== sp.left) el.style.left = sp.left;
-        if (el.style.top !== sp.top) el.style.top = sp.top;
+        if (el.style.transform !== sp.tr) el.style.transform = sp.tr;
         if (el.textContent !== sp.text) el.textContent = sp.text;
       }
       for (const [id, el] of pillEls) {
@@ -7244,7 +7299,7 @@
         const px = Math.max(64, Math.min((window.innerWidth || 393) - 64, pt.x));
         const py = Math.max(46, Math.min((window.innerHeight || 852) - 135, pt.y));
         const selB = selectedBuddyTrackIds.has(b.id);
-        pillSpecs.push({ id: b.id, cls: "b3d-pill " + cls + (selB ? " b3d-sel" : ""), left: px.toFixed(1) + "px", top: py.toFixed(1) + "px", text: String(b.name || "") + " · " + diffTxt + " · " + distTxt });
+        pillSpecs.push({ id: b.id, cls: "b3d-pill " + cls + (selB ? " b3d-sel" : ""), tr: "translate3d(" + px.toFixed(1) + "px," + py.toFixed(1) + "px,0) translate(-50%,-135%)", text: String(b.name || "") + " · " + diffTxt + " · " + distTxt });
         stateOut.push({ id: b.id, name: b.name, visible: true, selected: selB, distM: Math.round(distM), altDiff: diff, x: Math.round(pt.x), y: Math.round(pt.y), label: b.name + " · " + diffTxt + " · " + distTxt });
       }
       syncBuddyPills(pillSpecs);
