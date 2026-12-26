@@ -1,6 +1,6 @@
 // InFlight v5.0.5 — Offline PWA Service Worker (MapLibre GL WebGL)
-const CORE_CACHE = "flugkarte-core-v516";
-const TILE_CACHE = "flugkarte-tiles-v516";
+const CORE_CACHE = "flugkarte-core-v517";
+const TILE_CACHE = "flugkarte-tiles-v517";
 const MAX_TILES = 1600;
 
 const PRECACHE_URLS = [

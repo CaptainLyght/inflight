@@ -3864,14 +3864,31 @@ backdrop-filter: blur(4px);
     liveTrackSaveTimer = setTimeout(() => { liveTrackSaveTimer = null; flushLiveTrackStorage(); }, 4000);
   }
 
-  function recordLiveTrackPoint(lat, lon, altM, tsMs) {
+  let liveTrackCoarse = []; // parallel to liveTrackPts: true = coarse fix (hAcc > 50), replaced when a clean GPS fix arrives
+  function recordLiveTrackPoint(lat, lon, altM, tsMs, hAcc, snap) {
     if (!isFinite(lat) || !isFinite(lon)) return;
     const now = tsMs || Date.now();
+    const acc = (hAcc != null && isFinite(hAcc)) ? hAcc : null;
+    let replacedCoarse = false;
+    while (liveTrackCoarse.length < liveTrackPts.length) liveTrackCoarse.unshift(false);
+    if (liveTrackCoarse.length > liveTrackPts.length) liveTrackCoarse = liveTrackCoarse.slice(-liveTrackPts.length);
+    // INF-20: a coarse cell/Wi-Fi fix (> 50 m) must never stay as the track start once a clean GPS fix arrives
+    if (liveTrackPts.length && (acc == null || acc <= 50) && (snap || liveTrackCoarse[liveTrackCoarse.length - 1])) {
+      let k = liveTrackPts.length;
+      while (k > 0 && liveTrackCoarse[k - 1]) k--;
+      if (k < liveTrackPts.length) {
+        liveTrackPts.length = k; liveTrackCoarse.length = k;
+        rebuildLiveTrackLayers();
+        replacedCoarse = true;
+      }
+    }
     const prev = liveTrackPts.length ? liveTrackPts[liveTrackPts.length - 1] : null;
-    if (prev && distMeters([prev[0], prev[1]], [lat, lon]) < 8 && (now - prev[3]) < 3000) return;
+    // INF-20: record from 3 m or 1.5 s (was 8 m / 3 s -> felt frozen on foot / at start)
+    if (!replacedCoarse && prev && distMeters([prev[0], prev[1]], [lat, lon]) < 3 && (now - prev[3]) < 1500) return;
     const pt = [lat, lon, (altM != null && isFinite(altM)) ? altM : null, now];
     liveTrackPts.push(pt);
-    if (liveTrackPts.length > 2400) liveTrackPts.shift();
+    liveTrackCoarse.push(acc != null && acc > 50);
+    if (liveTrackPts.length > 2400) { liveTrackPts.shift(); liveTrackCoarse.shift(); }
     if (prev) {
       const v = computeSegmentVario(prev, pt);
       liveTrackFeatures.push({
@@ -3880,6 +3897,8 @@ backdrop-filter: blur(4px);
         properties: { color: varioToColor(v) }
       });
       if (liveTrackFeatures.length > 2400) liveTrackFeatures.shift();
+      setGeoSource("live-track", { type: "FeatureCollection", features: liveTrackFeatures });
+    } else {
       setGeoSource("live-track", { type: "FeatureCollection", features: liveTrackFeatures });
     }
     scheduleLiveTrackSave();
@@ -4122,7 +4141,7 @@ backdrop-filter: blur(4px);
   };
 
 
-  function updateGliderOnMap(lat, lon, headingDeg, accuracyM, altM, tsMs) {
+  function updateGliderOnMap(lat, lon, headingDeg, accuracyM, altM, tsMs, snapTrack) {
     // NaN / non-finite GPS guard — never crashes map or wipes last valid SOS coordinates!
     if (typeof lat !== "number" || typeof lon !== "number" || !isFinite(lat) || !isFinite(lon)) return;
     lastOwnPos = [lat, lon];
@@ -4167,7 +4186,7 @@ backdrop-filter: blur(4px);
         map.easeTo({ center: [lon, lat], duration: 280, essential: true });
       }
     }
-    recordLiveTrackPoint(lat, lon, altM, tsMs);
+    recordLiveTrackPoint(lat, lon, altM, tsMs, accuracyM, !!snapTrack);
     updateSosUI();
     syncRecenterButton();
     // Refresh Buddy relative altitudes immediately when own altitude updates
@@ -4175,9 +4194,9 @@ backdrop-filter: blur(4px);
   }
   // ===== v510 GPS ANTI-SPIKE / ANTI-HOOK FILTER + HONEST 1D KALMAN ALTITUDE (2D & 3D) =====
   const GPSF = { lock: false, lat: 0, lon: 0, t: 0, rawLat: 0, rawLon: 0, rejects: 0,
-                 pLat: null, pLon: null, pend: null, alt: null, P: 0, altT: 0, altRej: 0, accepted: 0, rejected: 0 };
+                 pLat: null, pLon: null, pend: null, hAcc: null, alt: null, P: 0, altT: 0, altRej: 0, accepted: 0, rejected: 0 };
   function gpsResetFilter() {
-    GPSF.lock = false; GPSF.pLat = null; GPSF.pLon = null; GPSF.pend = null; GPSF.rejects = 0;
+    GPSF.lock = false; GPSF.pLat = null; GPSF.pLon = null; GPSF.pend = null; GPSF.rejects = 0; GPSF.hAcc = null;
     GPSF.alt = null; GPSF.vel = 0; GPSF.P = 0; GPSF.Pv = 0; GPSF.Pvv = 4; GPSF.altT = 0; GPSF.altRej = 0;
   }
   // 2-state (altitude + vertical speed) Kalman: tracks steady climb/sink without lag; sigma = sqrt(P_alt) is honest
@@ -4211,54 +4230,47 @@ backdrop-filter: blur(4px);
     GPSF.altT = t;
   }
   // returns filtered fix {lat, lon, t, hAcc} or null (rejected / held for hook confirmation)
+  // INF-20: accuracy-aware filter. Good GPS (hAcc <= 20 m) is shown 1:1 with zero lag; a jump from a coarse
+  // cell/Wi-Fi anchor to a real GPS fix always snaps; moderate accuracy never freezes the position.
   function gpsFilterPos(lat, lon, hAcc, t) {
+    const acc = (hAcc != null && isFinite(hAcc) && hAcc >= 0) ? hAcc : null;
     if (!GPSF.lock) {
       GPSF.lock = true; GPSF.lat = lat; GPSF.lon = lon; GPSF.rawLat = lat; GPSF.rawLon = lon; GPSF.t = t; GPSF.rejects = 0;
-      return { lat, lon, t, hAcc, first: true };
+      GPSF.hAcc = acc; GPSF.pend = null;
+      return { lat, lon, t, hAcc, first: true, snap: false };
     }
-    if (hAcc != null && isFinite(hAcc) && hAcc > 35 && GPSF.rejects < 5) { GPSF.rejects++; GPSF.rejected++; return null; }
-    const dt = Math.max(0.25, (t - GPSF.t) / 1000);
+    const prevAcc = GPSF.hAcc;
+    const dtRaw = (t - GPSF.t) / 1000;
+    const dt = Math.max(0.25, dtRaw);
     const d = distMeters([GPSF.rawLat, GPSF.rawLon], [lat, lon]);
-    const dtele = d > 60 + 30 * dt; // > ~108 km/h + 60 m margin -> impossible single-fix jump (or long signal gap)
-    if (dt > 20) { // long gap: accept as new anchor without smoothing across the gap
+    const snapNow = (why) => {
       GPSF.lat = lat; GPSF.lon = lon; GPSF.rawLat = lat; GPSF.rawLon = lon; GPSF.t = t; GPSF.rejects = 0; GPSF.pend = null; GPSF.pLat = null;
-      return { lat, lon, t, hAcc };
-    }
-    if (dtele && GPSF.rejects < 5) { GPSF.rejects++; GPSF.rejected++; GPSF.pend = null; return null; }
-    if (GPSF.pend) {
-      const p = GPSF.pend; GPSF.pend = null;
-      const back = distMeters([p.lat, p.lon], [lat, lon]);
-      const net = distMeters([GPSF.rawLat, GPSF.rawLon], [lat, lon]);
-      if (back > 25 && net < 0.45 * back && GPSF.rejects < 5) {
-        // pending point jumped away and this fix came back -> reflection hook, drop pending, use this fix
-        GPSF.rejected++;
-      } else {
-        // pending confirmed as real movement -> commit it (light smoothing), then continue with this fix
-        GPSF.pLat = GPSF.lat; GPSF.pLon = GPSF.lon;
-        GPSF.lat += 0.6 * (p.lat - GPSF.lat); GPSF.lon += 0.6 * (p.lon - GPSF.lon);
-        GPSF.rawLat = p.lat; GPSF.rawLon = p.lon;
-      }
-    } else if (GPSF.pLat != null) {
-      // single reflection spike relative to previous motion: big step out, but... (checked on next fix via pend)
-    }
-    // hold suspicious lateral jumps one fix to see whether the next fix returns (hook confirmation)
-    const step = distMeters([GPSF.rawLat, GPSF.rawLon], [lat, lon]);
-    if (!dtele && step > 25 + 12 * dt && GPSF.rejects < 5) {
-      let suspicious = true;
-      if (GPSF.pLat != null) {
-        const b1 = bearingDeg({ lat: GPSF.pLat, lon: GPSF.pLon }, { lat: GPSF.rawLat, lon: GPSF.rawLon });
-        const b2 = bearingDeg({ lat: GPSF.rawLat, lon: GPSF.rawLon }, { lat, lon });
-        const turn = Math.abs(((b2 - b1 + 540) % 360) - 180);
-        suspicious = turn > 60; // straight continuation is not a hook
-      }
-      if (suspicious) { GPSF.pend = { lat, lon, t }; GPSF.rejects++; return null; }
-    }
+      if (acc != null) GPSF.hAcc = acc;
+      GPSF.accepted++;
+      return { lat, lon, t, hAcc, snap: !!why };
+    };
+    // Accuracy-aware snap: new fix clearly better than the current anchor -> always accept, never treat as teleport
+    if (acc != null && prevAcc != null && ((prevAcc > 25 && acc <= 20) || acc < prevAcc * 0.55)) return snapNow(true);
+    // Only truly wild fixes are dropped, and only while we hold a good lock; max 3 in a row
+    if (acc != null && acc > 150 && prevAcc != null && prevAcc <= 25 && GPSF.rejects < 3) { GPSF.rejects++; GPSF.rejected++; return null; }
+    if (dtRaw > 20) return snapNow(false); // long gap: new anchor without smoothing across the gap
+    // Impossible single-fix reflection spike: > ~162 km/h + accuracy radius, new fix not more accurate, max 2 rejects in a row
+    const limit = Math.max(120, 3 * (acc || 15)) + 45 * dt;
+    const notBetter = !(acc != null && prevAcc != null && acc < prevAcc);
+    if (d > limit && notBetter && GPSF.rejects < 2) { GPSF.rejects++; GPSF.rejected++; GPSF.pend = null; return null; }
     GPSF.rejects = 0;
+    GPSF.pend = null;
     GPSF.pLat = GPSF.lat; GPSF.pLon = GPSF.lon;
-    const a = 0.6; // light EMA: responsive in thermals, removes zigzag
+    // Direct 1:1 when GPS is good; light smoothing only for noisy fixes while moving slowly
+    let a = 1.0;
+    if (!(acc != null && acc <= 20)) {
+      const spd = d / dt;
+      a = (spd < 8) ? 0.65 : 0.85;
+    }
     GPSF.lat += a * (lat - GPSF.lat); GPSF.lon += a * (lon - GPSF.lon);
     GPSF.rawLat = lat; GPSF.rawLon = lon; GPSF.t = t; GPSF.accepted++;
-    return { lat: GPSF.lat, lon: GPSF.lon, t, hAcc };
+    if (acc != null) GPSF.hAcc = acc;
+    return { lat: GPSF.lat, lon: GPSF.lon, t, hAcc, snap: false };
   }
   function handleGpsFix(c, fixTs) {
         const t = fixTs || Date.now();
@@ -4294,14 +4306,14 @@ backdrop-filter: blur(4px);
         const acc = GPSF.alt != null ? "\u00b1" + Math.max(1, Math.round(Math.sqrt(GPSF.P))) + "m"
           : (c.accuracy ? "\u00b1" + Math.round(c.accuracy) + "m" : "LIVE");
         updateHud(altOut, hdg, spdKmh, "live", acc);
-        updateGliderOnMap(lat, lon, hdg, c.accuracy, altOut, t);
+        updateGliderOnMap(lat, lon, hdg, c.accuracy, altOut, t, !!fp.snap);
         if (typeof window.__autoFlightFeed === "function") {
           window.__autoFlightFeed(lat, lon, altOut, spdKmh, t);
         }
         return true;
   }
   window.__feedGpsFix = (c, ts) => handleGpsFix(c, ts);
-  window.__getGpsFilterState = () => ({ lat: GPSF.lat, lon: GPSF.lon, alt: GPSF.alt, altSigma: GPSF.alt != null ? Math.sqrt(GPSF.P) : null, accepted: GPSF.accepted, rejected: GPSF.rejected, pending: !!GPSF.pend, track: liveTrackPts.slice() });
+  window.__getGpsFilterState = () => ({ lat: GPSF.lat, lon: GPSF.lon, alt: GPSF.alt, altSigma: GPSF.alt != null ? Math.sqrt(GPSF.P) : null, accepted: GPSF.accepted, rejected: GPSF.rejected, pending: !!GPSF.pend, hAcc: GPSF.hAcc, track: liveTrackPts.slice() });
 
   function startGps(silentRestart) {
     if (!("geolocation" in navigator)) {
@@ -4333,7 +4345,7 @@ backdrop-filter: blur(4px);
           showToast("GPS-Fehler: " + (err && err.message ? err.message : "Signal prüfen"), 4500);
         }
       },
-      { enableHighAccuracy: true, maximumAge: 1000, timeout: 15000 }
+      { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 }
     );
   }
 
@@ -4523,7 +4535,15 @@ backdrop-filter: blur(4px);
     if (document.visibilityState === "visible" && gpsWatchId != null && !wakeLock) {
       requestWakeLock();
     }
+    // INF-20: iOS Safari can silence watchPosition after lock screen / app switch -> restart cleanly
+    if (document.visibilityState === "visible" && gpsWatchId != null && Date.now() - lastGpsFixAt > 8000) {
+      try { startGps(true); } catch (_) {}
+    }
   });
+  setInterval(() => {
+    if (document.hidden) return;
+    if (gpsWatchId != null && Date.now() - lastGpsFixAt > 12000) { try { startGps(true); } catch (_) {} }
+  }, 5000);
 
   // ===== SHEETS UI =====
   const backdrop = document.getElementById("sheetBackdrop");
@@ -5091,6 +5111,8 @@ backdrop-filter: blur(4px);
     if (btnCenter2) btnCenter2.onclick = () => {
       startCompass();
       setCourseUpMode();
+      // INF-20: restart GPS if the watch is gone or went silent (> 8 s without a fix)
+      if (gpsWatchId == null || Date.now() - lastGpsFixAt > 8000) { try { startGps(true); } catch (_) {} }
       if (lastOwnPos) {
         snapToInFlight();
       } else {
