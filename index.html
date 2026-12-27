@@ -2702,6 +2702,26 @@ function mergeBuildings(parentZ, parentX, parentY, children, childZ) {
   });
   window.__map = map;
 
+  // INF-37: warm Terrarium parents for all of Switzerland (z4-z9). MapLibre falls back to a parent
+  // DEM when a child is not loaded; if no ancestor is loaded the mesh drops to 0 m (vertical cliff).
+  (function prefetchSwissDemParents() {
+    const ranges = { 4: [8, 8, 5, 5], 5: [16, 16, 11, 11], 6: [33, 33, 22, 22], 7: [66, 67, 44, 45], 8: [132, 135, 89, 91], 9: [264, 271, 178, 182] };
+    const urls = [];
+    for (const z of Object.keys(ranges)) {
+      const [x0, x1, y0, y1] = ranges[z];
+      for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) {
+        urls.push("https://s3.amazonaws.com/elevation-tiles-prod/terrarium/" + z + "/" + x + "/" + y + ".png");
+      }
+    }
+    let i = 0;
+    const next = () => {
+      if (i >= urls.length) return;
+      const u = urls[i++];
+      fetch(u, { mode: "cors", cache: "force-cache" }).catch(() => {}).finally(() => setTimeout(next, 30));
+    };
+    setTimeout(next, 1200);
+  })();
+
   // Generate crisp Canvas sprite icons for wind arrows (5 color levels) so 750+ stations render 100% on GPU at 60fps
   function registerWindSprites() {
     const palette = [
@@ -4301,28 +4321,51 @@ function mergeBuildings(parentZ, parentX, parentY, children, childZ) {
       img.onerror = () => { pending.delete(key); };
       img.src = "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/" + z + "/" + x + "/" + y + ".png";
     }
-    function ground(lat, lng) {
-      if (lat == null || lng == null || !isFinite(lat) || !isFinite(lng)) return null;
+    // INF-37: inside Switzerland real ground is >= 193 m (Lago Maggiore). MapLibre returns exactly 0
+    // when the DEM tile (and all its parents) are not loaded -> never accept < 100 m as Swiss ground.
+    function inCH(lat, lng) { return lat >= 45.7 && lat <= 47.9 && lng >= 5.8 && lng <= 10.6; }
+    function okGround(e, lat, lng) {
+      if (e == null || !isFinite(e)) return false;
+      if (inCH(lat, lng)) return e >= 100;
+      return e > -400;
+    }
+    function fromMap(lat, lng) {
       try {
         if (map.terrain && map.getTerrain && map.getTerrain()) {
-          const e = map.terrain.getElevationForLngLatZoom(new maplibregl.LngLat(lng, lat), Z);
-          if (e != null && isFinite(e) && e > -400) return e;
+          const ll = new maplibregl.LngLat(lng, lat);
+          for (const z of [14, 13, 12, 11]) {
+            const e = map.terrain.getElevationForLngLatZoom(ll, z);
+            if (okGround(e, lat, lng)) return e;
+          }
         }
       } catch (_) {}
-      const n = Math.pow(2, Z);
+      return null;
+    }
+    function fromCache(lat, lng, z) {
+      const n = Math.pow(2, z);
       const fx = (lng + 180) / 360 * n;
       const lr = lat * Math.PI / 180;
       const fy = (1 - Math.log(Math.tan(lr) + 1 / Math.cos(lr)) / Math.PI) / 2 * n;
       const tx = Math.floor(fx), ty = Math.floor(fy);
-      const key = Z + "/" + tx + "/" + ty;
-      if (!cache.has(key)) { load(key, Z, tx, ty); return null; }
-      const im = cache.get(key); if (!im) return null;
+      const key = z + "/" + tx + "/" + ty;
+      if (!cache.has(key)) { load(key, z, tx, ty); return undefined; }
+      const im = cache.get(key); if (!im) return undefined;
       const px = Math.min(im.width - 1, Math.max(0, Math.floor((fx - tx) * im.width)));
       const py = Math.min(im.height - 1, Math.max(0, Math.floor((fy - ty) * im.height)));
       const o = (py * im.width + px) * 4; const d = im.data;
       return d[o] * 256 + d[o + 1] + d[o + 2] / 256 - 32768;
     }
-    return { ground };
+    function ground(lat, lng) {
+      if (lat == null || lng == null || !isFinite(lat) || !isFinite(lng)) return null;
+      const m = fromMap(lat, lng);
+      if (m != null) return m;
+      for (const z of [14, 13, 12]) {
+        const e = fromCache(lat, lng, z);
+        if (e !== undefined && okGround(e, lat, lng)) return e;
+      }
+      return null;
+    }
+    return { ground, okGround };
   })();
   let aglLastTxt = null, aglLastAt = 0;
   function updateAglReadout(force) {
@@ -9005,11 +9048,10 @@ function mergeBuildings(parentZ, parentX, parentY, children, childZ) {
     const EYE_CLEAR_M = 1.7; // INF-35: standing on ground / 1st floor -> eye level, never +18 m
     function terrainAt3d(lat, lng) {
       // INF-35: queryTerrainElevation() returns DEM minus transform.elevation (wrong reference in 3D) -> native DEM at fixed z14
+      // INF-37: 0 m from an unloaded DEM tile is rejected; fallback z13/z12/z11, then Terrarium cache, else null
       try {
-        if (map.terrain) {
-          const e = map.terrain.getElevationForLngLatZoom(new maplibregl.LngLat(lng, lat), 14);
-          if (e != null && isFinite(e) && e > 1) return e;
-        }
+        const g = AglDem.ground(lat, lng);
+        if (g != null && isFinite(g)) return g;
       } catch (_) {}
       return null;
     }
@@ -10283,6 +10325,10 @@ function mergeBuildings(parentZ, parentX, parentY, children, childZ) {
       applyFov3d(fov3dCur);
       updateZoom3dPill();
       map.setTerrain({ source: "terrain-dem", exaggeration: 1.0 });
+      // INF-37: sky is only painted ABOVE the horizon line; below it the background layer shows.
+      // Use horizon haze instead of #0b111b so a gap before distant terrain is never black.
+      try { map.setPaintProperty("bg", "background-color", "#d5e6f5"); } catch (_) {}
+      try { document.getElementById("map").style.background = "#d5e6f5"; } catch (_) {}
       try {
         map.setSky({
           "sky-color": "#2b7de9",
@@ -10345,6 +10391,8 @@ function mergeBuildings(parentZ, parentX, parentY, children, childZ) {
       map._elevationFreeze = false;
       try { map.setTerrain(null); } catch (_) {}
       try { map.setSky({}); } catch (_) {}
+      try { map.setPaintProperty("bg", "background-color", "#0b111b"); } catch (_) {}
+      try { document.getElementById("map").style.background = ""; } catch (_) {}
       if (map.getLayer("buildings-3d")) map.setLayoutProperty("buildings-3d", "visibility", "none");
       map.setMaxPitch(0);
       map.setMaxZoom(19);
