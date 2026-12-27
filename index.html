@@ -1929,6 +1929,11 @@ backdrop-filter: blur(4px);
   .buddy-share .bsp-btn svg { width: 17px; height: 17px; flex: 0 0 auto; }
   .buddy-share .bsp-primary { background: #0284c7; border-color: #0369a1; color: #fff; }
   .buddy-share .bsp-primary.active { background: #0369a1; box-shadow: inset 0 0 0 2px rgba(255,255,255,0.55); }
+  /* INF-35: AGL readout (AMSL - DEM z14) */
+  #aglVal2{font-weight:800;color:#0f766e;white-space:nowrap;letter-spacing:0.01em;line-height:1;font-variant-numeric:tabular-nums;}
+  #aglVal2 small{font-weight:700!important;color:#0f766e!important;margin-left:1px!important;opacity:.85;}
+  @media (orientation: portrait){#hudFlight .hf-alt .hf-val{position:relative;}#aglVal2{position:absolute;left:1px;top:calc(100% - 5px);font-size:10px;}#aglVal2 small{font-size:8.5px!important;}}
+  @media (orientation: landscape) and (max-height:520px){#aglVal2{font-size:9.5px;margin-left:5px;align-self:baseline;}#aglVal2 small{font-size:8px!important;}}
 </style>
 </head>
 <body>
@@ -2215,7 +2220,7 @@ backdrop-filter: blur(4px);
   <div class="hf-nums">
     <div class="hf-cell hf-alt">
       <div class="hf-lbl">HÖHE <span id="gpsPill2" class="gps-pill">GPS</span></div>
-      <div class="hf-val"><span id="altVal2">—</span><small>m</small></div>
+      <div class="hf-val"><span id="altVal2">—</span><small>m</small><span id="aglVal2" class="agl-val" style="display:none"></span></div>
     </div>
     <div class="hf-cell">
       <div class="hf-lbl">SPEED</div>
@@ -4273,7 +4278,70 @@ function mergeBuildings(parentZ, parentX, parentY, children, childZ) {
       pill.textContent = pillText;
       pill.classList.toggle("live", mode === "live");
     }
+  try { updateAglReadout(false); } catch (_) {}
   }
+
+  // ===== INF-35: AGL = AMSL - ground (DEM z14, terrarium) — works in 2D and 3D =====
+  const AglDem = (() => {
+    const cache = new Map(); const pending = new Set(); const Z = 14;
+    function load(key, z, x, y) {
+      if (cache.has(key) || pending.has(key)) return;
+      pending.add(key);
+      const img = new Image(); img.crossOrigin = "anonymous";
+      img.onload = () => {
+        try {
+          const c = document.createElement("canvas"); c.width = img.width; c.height = img.height;
+          const g = c.getContext("2d", { willReadFrequently: true }); g.drawImage(img, 0, 0);
+          cache.set(key, g.getImageData(0, 0, img.width, img.height));
+        } catch (_) { cache.set(key, null); }
+        pending.delete(key);
+        if (cache.size > 40) cache.delete(cache.keys().next().value);
+        updateAglReadout(true);
+      };
+      img.onerror = () => { pending.delete(key); };
+      img.src = "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/" + z + "/" + x + "/" + y + ".png";
+    }
+    function ground(lat, lng) {
+      if (lat == null || lng == null || !isFinite(lat) || !isFinite(lng)) return null;
+      try {
+        if (map.terrain && map.getTerrain && map.getTerrain()) {
+          const e = map.terrain.getElevationForLngLatZoom(new maplibregl.LngLat(lng, lat), Z);
+          if (e != null && isFinite(e) && e > -400) return e;
+        }
+      } catch (_) {}
+      const n = Math.pow(2, Z);
+      const fx = (lng + 180) / 360 * n;
+      const lr = lat * Math.PI / 180;
+      const fy = (1 - Math.log(Math.tan(lr) + 1 / Math.cos(lr)) / Math.PI) / 2 * n;
+      const tx = Math.floor(fx), ty = Math.floor(fy);
+      const key = Z + "/" + tx + "/" + ty;
+      if (!cache.has(key)) { load(key, Z, tx, ty); return null; }
+      const im = cache.get(key); if (!im) return null;
+      const px = Math.min(im.width - 1, Math.max(0, Math.floor((fx - tx) * im.width)));
+      const py = Math.min(im.height - 1, Math.max(0, Math.floor((fy - ty) * im.height)));
+      const o = (py * im.width + px) * 4; const d = im.data;
+      return d[o] * 256 + d[o + 1] + d[o + 2] / 256 - 32768;
+    }
+    return { ground };
+  })();
+  let aglLastTxt = null, aglLastAt = 0;
+  function updateAglReadout(force) {
+    const el = document.getElementById("aglVal2"); if (!el) return;
+    const now = performance.now();
+    if (!force && now - aglLastAt < 250) return;
+    aglLastAt = now;
+    let txt = "";
+    const alt = lastOwnAltM;
+    if (alt != null && isFinite(alt) && lastOwnPos) {
+      const g = AglDem.ground(lastOwnPos[0], lastOwnPos[1]);
+      if (g != null && isFinite(g)) txt = String(Math.max(0, Math.round(alt - g)));
+    }
+    if (txt === aglLastTxt) return;
+    aglLastTxt = txt;
+    if (!txt) { el.style.display = "none"; el.textContent = ""; }
+    else { el.innerHTML = txt + "<small>m AGL</small>"; el.style.display = ""; }
+  }
+  setInterval(() => updateAglReadout(false), 500);
 
   // Live vario-colored flight track on GPU
   const LIVE_TRACK_KEY = "flugkarte_live_track_v331";
@@ -8934,11 +9002,16 @@ function mergeBuildings(parentZ, parentX, parentY, children, childZ) {
       if (btnZoom3d) btnZoom3d.textContent = formatZoom3dLabel(fov3dTarget);
     }
 
+    const EYE_CLEAR_M = 1.7; // INF-35: standing on ground / 1st floor -> eye level, never +18 m
     function terrainAt3d(lat, lng) {
+      // INF-35: queryTerrainElevation() returns DEM minus transform.elevation (wrong reference in 3D) -> native DEM at fixed z14
       try {
-        const e = map.queryTerrainElevation([lng, lat]);
-        return (e == null || !isFinite(e)) ? null : e + (map.transform.elevation || 0);
-      } catch (_) { return null; }
+        if (map.terrain) {
+          const e = map.terrain.getElevationForLngLatZoom(new maplibregl.LngLat(lng, lat), 14);
+          if (e != null && isFinite(e) && e > 1) return e;
+        }
+      } catch (_) {}
+      return null;
     }
 
     // Exact native MapLibre terrain elevation at (la, ln) for tileZoom; treat unloaded DEM tiles (<= 1 m) as null
@@ -8975,7 +9048,7 @@ function mergeBuildings(parentZ, parentX, parentY, children, childZ) {
       const desiredPitch = Math.max(30, Math.min(83, 90 + clampedTilt));
 
       const demPilot = samplePilotDem3d(lat, lng);
-      const safeFloor = (demPilot != null && demPilot > 100) ? (demPilot + 18) : altTrue;
+      const safeFloor = (demPilot != null && demPilot > 100) ? (demPilot + EYE_CLEAR_M) : altTrue;
       const alt = Math.max(altTrue, safeFloor);
       lastCamClamp = { trueAlt: Math.round(altTrue), camAlt: Math.round(alt), dem: demPilot != null ? Math.round(demPilot) : null };
 
@@ -9220,14 +9293,14 @@ function mergeBuildings(parentZ, parentX, parentY, children, childZ) {
         // Smooth edge feathering + gentle horizon distance fade + tiny clip-space Z-bias = zero subpixel flickering
         const vsR =
           "attribute vec3 a_pos; attribute vec3 a_other; attribute float a_side;" +
-          "uniform mat4 u_matrix; uniform vec2 u_vp; uniform float u_width; uniform float u_aa; uniform float u_zOff; uniform float u_zBias; uniform vec2 u_camMerc; uniform vec2 u_fade;" +
+          "uniform mat4 u_matrix; uniform vec2 u_vp; uniform float u_width; uniform float u_aa; uniform float u_zOff; uniform float u_zBias; uniform vec2 u_camMerc; uniform vec2 u_fade; uniform float u_fadeFull;" +
           "varying float v_side; varying float v_core; varying float v_fade;" +
           "void main(){" +
           "  float totalW = u_width + u_aa;" +
           "  float sgn = sign(a_side);" +
           "  v_side = abs(a_side) > 1.5 ? -sgn : sgn;" +
           "  v_core = u_width / max(totalW, 0.001);" +
-          "  v_fade = u_fade.y > u_fade.x ? (1.0 - 0.82 * smoothstep(u_fade.x, u_fade.y, length(a_pos.xy - u_camMerc))) : 1.0;" +
+          "  v_fade = u_fade.y > u_fade.x ? (1.0 - (u_fadeFull > 0.5 ? 1.0 : 0.82) * smoothstep(u_fade.x, u_fade.y, length(a_pos.xy - u_camMerc))) : 1.0;" +
           "  vec4 cA = u_matrix * vec4(a_pos.x, a_pos.y, a_pos.z - u_zOff, 1.0);" +
           "  vec4 cB = u_matrix * vec4(a_other.x, a_other.y, a_other.z - u_zOff, 1.0);" +
           "  float nA0 = cA.z + cA.w; float nB0 = cB.z + cB.w;" +
@@ -9349,8 +9422,8 @@ function mergeBuildings(parentZ, parentX, parentY, children, childZ) {
         this.uZOffB = gl.getUniformLocation(pB, "u_zOff");
 
         // Program 5: per-vertex colored translucent 3D triangles (active airspace walls + caps)
-        const vsV = "attribute vec3 a_pos; attribute vec4 a_col; uniform mat4 u_matrix; uniform float u_zOff; varying vec4 v_col; void main(){ v_col = a_col; gl_Position = u_matrix * vec4(a_pos.x, a_pos.y, a_pos.z - u_zOff, 1.0); }";
-        const fsV = "precision mediump float; varying vec4 v_col; void main(){ gl_FragColor = vec4(v_col.rgb * v_col.a, v_col.a); }";
+        const vsV = "attribute vec3 a_pos; attribute vec4 a_col; uniform mat4 u_matrix; uniform float u_zOff; uniform vec2 u_camMerc; uniform float u_mPerUnit; varying vec4 v_col; varying float v_distM; void main(){ v_col = a_col; v_distM = length(a_pos.xy - u_camMerc) * u_mPerUnit; gl_Position = u_matrix * vec4(a_pos.x, a_pos.y, a_pos.z - u_zOff, 1.0); gl_Position.z -= 0.0004 * gl_Position.w; }";
+        const fsV = "precision mediump float; varying vec4 v_col; varying float v_distM; void main(){ float f = 1.0 - smoothstep(8000.0, 14000.0, v_distM); if (v_distM > 15000.0 || f < 0.01) discard; float a = v_col.a * f; gl_FragColor = vec4(v_col.rgb * a, a); }";
         const pV = gl.createProgram();
         gl.attachShader(pV, mk(gl.VERTEX_SHADER, vsV));
         gl.attachShader(pV, mk(gl.FRAGMENT_SHADER, fsV));
@@ -9358,6 +9431,9 @@ function mergeBuildings(parentZ, parentX, parentY, children, childZ) {
         this.pV = pV;
         this.vPos = gl.getAttribLocation(pV, "a_pos");
         this.vCol = gl.getAttribLocation(pV, "a_col");
+        this.uCamV = gl.getUniformLocation(pV, "u_camMerc");
+        this.uMPerV = gl.getUniformLocation(pV, "u_mPerUnit");
+        this.uFadeFullR = gl.getUniformLocation(pR, "u_fadeFull");
         this.uMV = gl.getUniformLocation(pV, "u_matrix");
         this.uZOffV = gl.getUniformLocation(pV, "u_zOff");
 
@@ -9720,8 +9796,8 @@ function mergeBuildings(parentZ, parentX, parentY, children, childZ) {
         const zOff = trE * maplibregl.MercatorCoordinate.fromLngLat([cur.lng, cLat], 1).z;
         const camM = maplibregl.MercatorCoordinate.fromLngLat([cur.lng, cur.lat], 0);
         const mPerUnit = 40075016.686 * Math.cos(cur.lat * D2R);
-        const cabFadeStart = 4800 / mPerUnit;
-        const cabFadeEnd = 9600 / mPerUnit;
+        const cabFadeStart = 6000 / mPerUnit;
+        const cabFadeEnd = 10000 / mPerUnit;
         const aaPx = 1.5 * DPR3D;
         lastProjMatrix.set(matrix);
         hasProjMatrix = true;
@@ -9741,7 +9817,8 @@ function mergeBuildings(parentZ, parentX, parentY, children, childZ) {
             gl.uniform1f(this.uAA, aaPx);
             gl.uniform1f(this.uZBiasR, 0.00005);
             gl.uniform2f(this.uCamMercR, camM.x, camM.y);
-            gl.uniform2f(this.uFadeR, 0.0, 0.0);
+            gl.uniform2f(this.uFadeR, 8000 / mPerUnit, 14000 / mPerUnit);
+            gl.uniform1f(this.uFadeFullR, 1.0);
             gl.uniform1f(this.uW, 1.3 * DPR3D);
             gl.uniform4f(this.uCR, 0.62 * 0.62, 0.72 * 0.62, 0.70 * 0.62, 0.62);
             gl.bindBuffer(gl.ARRAY_BUFFER, this.ibuf);
@@ -9754,6 +9831,8 @@ function mergeBuildings(parentZ, parentX, parentY, children, childZ) {
             gl.useProgram(this.pV);
             gl.uniformMatrix4fv(this.uMV, false, matrix);
             gl.uniform1f(this.uZOffV, zOff);
+            gl.uniform2f(this.uCamV, camM.x, camM.y);
+            gl.uniform1f(this.uMPerV, mPerUnit);
             gl.bindBuffer(gl.ARRAY_BUFFER, this.wbuf);
             gl.enableVertexAttribArray(this.vPos); gl.vertexAttribPointer(this.vPos, 3, gl.FLOAT, false, 28, 0);
             gl.enableVertexAttribArray(this.vCol); gl.vertexAttribPointer(this.vCol, 4, gl.FLOAT, false, 28, 12);
@@ -9780,7 +9859,8 @@ function mergeBuildings(parentZ, parentX, parentY, children, childZ) {
             gl.uniform1f(this.uAA, aaPx);
             gl.uniform1f(this.uZBiasR, 0.00018);
             gl.uniform2f(this.uCamMercR, camM.x, camM.y);
-            gl.uniform2f(this.uFadeR, 0.0, 0.0);
+            gl.uniform2f(this.uFadeR, 8000 / mPerUnit, 14000 / mPerUnit);
+            gl.uniform1f(this.uFadeFullR, 1.0);
             gl.enableVertexAttribArray(this.rPos); gl.enableVertexAttribArray(this.rOther); gl.enableVertexAttribArray(this.rSide);
           }
           if (this.vcount) {
@@ -9812,6 +9892,7 @@ function mergeBuildings(parentZ, parentX, parentY, children, childZ) {
           gl.uniform1f(this.uAA, aaPx);
           gl.uniform2f(this.uCamMercR, camM.x, camM.y);
           gl.uniform2f(this.uFadeR, cabFadeStart, cabFadeEnd);
+          gl.uniform1f(this.uFadeFullR, 1.0);
           gl.enableVertexAttribArray(this.rPos);
           gl.enableVertexAttribArray(this.rOther);
           gl.enableVertexAttribArray(this.rSide);
