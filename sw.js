@@ -1,5 +1,5 @@
 // InFlight v5.0.5 — Offline PWA Service Worker (MapLibre GL WebGL)
-const CORE_CACHE = "flugkarte-core-v533";
+const CORE_CACHE = "flugkarte-core-v534";
 const TILE_CACHE = "flugkarte-tiles-v1"; // stable across app updates: offline tiles are never wiped
 const MAX_TILES = 1600;
 
@@ -161,12 +161,25 @@ async function cacheFirstTile(request) {
   const hit = await cache.match(request);
   if (hit) return hit;
   try {
-    const netRes = await fetch(request);
+    let netRes = await fetch(request);
+    // INF-37: one retry for Terrarium DEM so a transient mobile failure does not drop terrain to 0 m
+    if ((!netRes || !netRes.ok) && request.url.indexOf("elevation-tiles-prod") !== -1) {
+      try { netRes = await fetch(request); } catch (_) {}
+    }
     if (netRes && (netRes.ok || netRes.type === "opaque")) {
       cache.put(request, netRes.clone()).then(() => trimTileCache()).catch(() => {});
     }
     return netRes;
   } catch (err) {
+    if (request.url.indexOf("elevation-tiles-prod") !== -1) {
+      try {
+        const retry = await fetch(request);
+        if (retry && retry.ok) {
+          cache.put(request, retry.clone()).then(() => trimTileCache()).catch(() => {});
+          return retry;
+        }
+      } catch (_) {}
+    }
     return new Response("", { status: 504, statusText: "Offline Tile Miss" });
   }
 }
