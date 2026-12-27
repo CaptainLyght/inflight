@@ -2001,6 +2001,10 @@ backdrop-filter: blur(4px);
       <span>🟢 Landeplätze (CH)</span>
       <span id="landingsStatePill" class="kk7-pill-state">EIN</span>
     </button>
+    <button id="togCrowd" class="kk7-toggle-btn on" type="button" style="margin-top:6px;">
+      <span>🪂 Tages-Linie &amp; Live-Thermik (OGN)</span>
+      <span id="crowdStatePill" class="kk7-pill-state">EIN</span>
+    </button>
   </div>
 
   <!-- Card 3: FLARM / FANET & Buddies (5-Sekunden Live-Intervall, pausiert im Hintergrund) -->
@@ -2963,6 +2967,29 @@ function mergeBuildings(parentZ, parentX, parentY, children, childZ) {
     });
 
     // 10. FLARM / FANET Saved Buddies ONLY + Tap-to-Toggle Live Track + Relative Altitude (+140 m / -80 m)
+    // INF-32: Tages-Linie (anonymous crowd heatmap) draped on terrain, subtle above kk7
+    map.addSource("crowd-line", { type: "geojson", data: pendingSources["crowd-line"] || EMPTY_FC });
+    map.addLayer({
+      id: "crowd-line-heat",
+      type: "heatmap",
+      source: "crowd-line",
+      paint: {
+        "heatmap-weight": ["coalesce", ["get", "w"], 1],
+        "heatmap-intensity": ["interpolate", ["linear"], ["zoom"], 8, 0.5, 11, 0.8, 14, 1.1, 16, 1.4],
+        "heatmap-radius": ["interpolate", ["linear"], ["zoom"], 8, 10, 11, 20, 13, 32, 15, 48, 17, 64],
+        "heatmap-opacity": ["interpolate", ["linear"], ["zoom"], 8, 0.62, 15, 0.7],
+        "heatmap-color": [
+          "interpolate", ["linear"], ["heatmap-density"],
+          0, "rgba(34,211,238,0)",
+          0.12, "rgba(34,211,238,0.28)",
+          0.35, "rgba(45,212,191,0.40)",
+          0.6, "rgba(251,191,36,0.52)",
+          0.82, "rgba(249,115,22,0.60)",
+          1, "rgba(236,72,153,0.66)"
+        ]
+      }
+    }, map.getLayer("airspaces-fill") ? "airspaces-fill" : undefined);
+
     map.addSource("ogn-trails", { type: "geojson", data: pendingSources["ogn-trails"] || EMPTY_FC });
     map.addLayer({
       id: "ogn-trails-casing",
@@ -3026,6 +3053,22 @@ function mergeBuildings(parentZ, parentX, parentY, children, childZ) {
       paint: { "line-color": "#38bdf8", "line-width": 1.2, "line-opacity": 0.55 }
     });
 
+    // INF-32: Live-Thermik hotspots (anonymous) — glow + dot + climb badge
+    map.addSource("crowd-thermals", { type: "geojson", data: pendingSources["crowd-thermals"] || EMPTY_FC });
+    map.addLayer({
+      id: "crowd-thermal-glow", type: "circle", source: "crowd-thermals",
+      paint: { "circle-radius": ["interpolate", ["linear"], ["zoom"], 9, 9, 13, 15, 16, 22], "circle-color": "#f59e0b", "circle-opacity": ["*", 0.22, ["coalesce", ["get", "fade"], 1]], "circle-blur": 0.6 }
+    });
+    map.addLayer({
+      id: "crowd-thermal-dot", type: "circle", source: "crowd-thermals",
+      paint: { "circle-radius": ["interpolate", ["linear"], ["zoom"], 9, 3.5, 14, 5.5], "circle-color": "#fbbf24", "circle-stroke-color": "#ffffff", "circle-stroke-width": 1.4, "circle-opacity": ["coalesce", ["get", "fade"], 1], "circle-stroke-opacity": ["coalesce", ["get", "fade"], 1] }
+    });
+    map.addLayer({
+      id: "crowd-thermal-label", type: "symbol", source: "crowd-thermals",
+      layout: { "text-field": ["get", "badge"], "text-font": ["Noto Sans Bold"], "text-size": 11.5, "text-offset": [0, -0.9], "text-anchor": "bottom", "text-allow-overlap": true },
+      paint: { "text-color": "#fef3c7", "text-halo-color": "rgba(120,53,15,0.95)", "text-halo-width": 1.8, "text-opacity": ["coalesce", ["get", "fade"], 1] }
+    });
+
     // === UNIFIED INTERACTIVE TAP HANDLERS (Priority: Buddy > Wind > Landing > Heliport > LSR > Airspace) ===
     map.on("click", (e) => {
       // 1. Buddy tap -> toggle that buddy's live track + show info popup!
@@ -3048,6 +3091,20 @@ function mergeBuildings(parentZ, parentX, parentY, children, childZ) {
         toggleBuddyTrack(bid);
         return;
       }
+
+      // 1b. Live-Thermik tap -> climb, altitude, age
+      try {
+        const thLayers = ["crowd-thermal-dot", "crowd-thermal-label", "crowd-thermal-glow"].filter((id) => map.getLayer(id));
+        const thHits = thLayers.length ? map.queryRenderedFeatures([[e.point.x - 14, e.point.y - 14], [e.point.x + 14, e.point.y + 14]], { layers: thLayers }) : [];
+        if (thHits.length) {
+          const p = thHits[0].properties;
+          const c = Number(p.climb);
+          const age = Number(p.ageMin);
+          const altTxt = (p.altM != null && p.altM !== "" && isFinite(Number(p.altM))) ? (" · " + Math.round(Number(p.altM)).toLocaleString("de-CH").replace(/\./g, "'") + " m") : "";
+          openPopupAt(thHits[0].geometry.coordinates, '<div class="pop-title">🌀 Live-Thermik</div><div style="font-size:13px;font-weight:700;">+' + c.toFixed(1).replace(".", ",") + ' m/s' + altTxt + ' · ' + (age <= 0 ? "gerade eben" : "vor " + age + " min") + '</div>');
+          return;
+        }
+      } catch (_) {}
 
       // 2. Wind station tap
       const windHits = map.queryRenderedFeatures(e.point, { layers: ["wind-symbols"] });
@@ -5665,28 +5722,48 @@ function mergeBuildings(parentZ, parentX, parentY, children, childZ) {
       const climbMs = parseFloat(f[9]);
       const id = (f[12] || cn || "").trim().toUpperCase();
       if (!id) continue;
-      out.push({ id, cn, lat, lon, altM: isFinite(altM) ? altM : null, spdKmh: isFinite(spdKmh) ? spdKmh : null, climbMs: isFinite(climbMs) ? climbMs : null });
+      const acType = parseInt(f[10], 10);
+      const ageS = parseFloat(f[6]);
+      out.push({ id, cn, lat, lon, altM: isFinite(altM) ? altM : null, spdKmh: isFinite(spdKmh) ? spdKmh : null, climbMs: isFinite(climbMs) ? climbMs : null,
+        acType: isFinite(acType) ? acType : null, ageS: isFinite(ageS) ? ageS : null, fixT: (f[5] || "").trim() });
     }
     return out;
   }
 
+  let ognCrowdWantsFeed = () => false;   // set by the crowd module below
+  let ognCrowdIngest = null;
+  let ognLastFetchInfo = null;
   async function fetchOgnLive() {
-    if (!ognEnabled || document.hidden) return;
+    if (document.hidden) return;
+    const crowdOn = ognCrowdWantsFeed();
+    if (!ognEnabled && !crowdOn) return;
     const buddies = loadBuddiesMap();
-    if (!buddies.size) {
+    if (ognEnabled && !buddies.size) {
       setOgnStatus("Noch keine Buddy-IDs gespeichert (z.B. 3E1234=Marco)");
       setGeoSource("ogn-buddies", EMPTY_FC);
       setGeoSource("ogn-trails", EMPTY_FC);
-      return;
     }
+    if (!crowdOn && !(ognEnabled && buddies.size)) return;
     try {
       const url = "https://live.glidernet.org/lxml.php?a=0&b=47.9&c=45.7&d=10.6&e=5.8&_=" + Date.now();
       const res = await fetch(url, { cache: "no-store" });
       if (!res.ok) throw new Error("HTTP " + res.status);
       const txt = await res.text();
-      renderOgnTargets(parseOgnXml(txt));
+      const targets = parseOgnXml(txt);
+      ognLastFetchInfo = { ok: true, status: res.status, targets: targets.length, paragliders: targets.filter((t) => t.acType === 7).length, at: Date.now() };
+      if (ognEnabled && buddies.size) renderOgnTargets(targets);
+      if (crowdOn && ognCrowdIngest) ognCrowdIngest(targets);
     } catch (err) {
-      setOgnStatus("OGN nicht erreichbar (offline)");
+      ognLastFetchInfo = { ok: false, error: String(err && err.message || err), at: Date.now() };
+      if (ognEnabled) setOgnStatus("OGN nicht erreichbar (offline)");
+    }
+  }
+  function syncOgnPolling() {
+    const want = ognEnabled || ognCrowdWantsFeed();
+    if (ognTimer) { clearInterval(ognTimer); ognTimer = null; }
+    if (want) {
+      fetchOgnLive();
+      ognTimer = setInterval(fetchOgnLive, OGN_REFRESH_MS);
     }
   }
 
@@ -5696,11 +5773,8 @@ function mergeBuildings(parentZ, parentX, parentY, children, childZ) {
     if (tog) tog.classList.toggle("on", ognEnabled);
     const pill = document.getElementById("ognStatePill");
     if (pill) pill.textContent = ognEnabled ? "EIN" : "AUS";
-    if (ognTimer) { clearInterval(ognTimer); ognTimer = null; }
-    if (ognEnabled) {
-      fetchOgnLive();
-      ognTimer = setInterval(fetchOgnLive, OGN_REFRESH_MS);
-    } else {
+    syncOgnPolling();
+    if (!ognEnabled) {
       setGeoSource("ogn-buddies", EMPTY_FC);
       setGeoSource("ogn-trails", EMPTY_FC);
       setOgnStatus("Buddies-Tracking pausiert");
@@ -5712,7 +5786,7 @@ function mergeBuildings(parentZ, parentX, parentY, children, childZ) {
     const inp = document.getElementById("buddyInput");
     const saved = localStorage.getItem(OGN_BUDDY_KEY) || localStorage.getItem("flugkarte_ogn_buddies_v1") || "";
     if (inp) inp.value = saved;
-    const saveBtn = document.getElementById("btnSaveBuddies");
+    const saveBtn = document.getElementById("btnSaveBuddies") || document.getElementById("btnBuddySave");
     if (saveBtn && inp) {
       saveBtn.onclick = () => {
         saveBuddiesFromStr(inp.value);
@@ -5721,14 +5795,187 @@ function mergeBuildings(parentZ, parentX, parentY, children, childZ) {
         if (ognEnabled) fetchOgnLive();
       };
     }
-    const tog = document.getElementById("togOgn");
-    if (tog) tog.onclick = () => setOgnEnabled(!ognEnabled);
+    const tog = document.getElementById("togOgn") || document.getElementById("btnOgnToggle");
+    if (tog) tog.onclick = () => {
+      setOgnEnabled(!ognEnabled);
+      if (tog.id === "btnOgnToggle") tog.textContent = ognEnabled ? "📡 FLARM / FANET: EIN" : "📡 FLARM / FANET: AUS";
+      tog.classList.toggle("active", ognEnabled);
+    };
     window.__injectBuddyTargets = (arr) => { ognEnabled = true; renderOgnTargets(arr); };
     window.__getBuddyTrailSegments = () => (pendingSources["ogn-trails"]?.features || []).map((f) => ({ id: f.properties.id, color: f.properties.color, width: f.properties.width, kind: f.properties.kind, vz: f.properties.vz }));
     window.__getOgnState = () => ({ trails: [...ognTrails.entries()].map(([k,v]) => [k, v.length]), selected: [...selectedBuddyTrackIds], lastTrailsFc: pendingSources["ogn-trails"]?.features?.length || 0 });
     window.__setTestGps = (lat, lon, altM) => updateGliderOnMap(lat, lon, 90, 10, altM, Date.now());
     window.__toggleBuddyTrack = (id) => toggleBuddyTrack(id);
     window.__getBuddyTrailPoints = () => [...ognTrails.entries()].map(([k, v]) => [k, v.length]);
+  })();
+
+
+  // ===== INF-32: TAGES-LINIE (Crowd-Heatmap) + LIVE-THERMIK aus öffentlichem OGN (anonym, nur Gleitschirme) =====
+  // Pilot-Icons bleiben strikt Buddies-only: hier werden NUR anonyme Positionen (Heatmap) und Thermik-Hotspots gezeichnet.
+  const CROWD_KEY = "inflight_ogn_crowd_on_v1";
+  const CROWD_PTS_KEY = "inflight_ogn_crowd_pts_v1";
+  const CROWD_MAX_AGE_MS = 3 * 60 * 60 * 1000;
+  const CROWD_MAX_PTS = 4000;
+  const CROWD_THERMAL_AGE_MS = 20 * 60 * 1000;
+  const CROWD_CLUSTER_M = 350;
+  let crowdEnabled = true;
+  try { const v = localStorage.getItem(CROWD_KEY); if (v === "0") crowdEnabled = false; } catch (_) {}
+  let crowdPts = [];            // [lon, lat, tsMs]
+  const crowdSeenFix = new Map();   // anon key -> last fixT
+  const crowdLastFix = new Map();   // anon key -> { lat, lon, altM, ts }
+  let crowdThermals = [];       // { lat, lon, climb, altM, ts, n }
+  let crowdLastSave = 0;
+  let crowdFadeTimer = null;
+  try {
+    const raw = JSON.parse(localStorage.getItem(CROWD_PTS_KEY) || "[]");
+    if (Array.isArray(raw)) crowdPts = raw.filter((p) => Array.isArray(p) && p.length >= 3 && isFinite(p[0]) && isFinite(p[1]) && isFinite(p[2]));
+  } catch (_) {}
+
+  function crowdAnonKey(id) { // never stored persistently; only used in memory to link consecutive fixes
+    let h = 5381; const s = String(id || "");
+    for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0;
+    return h;
+  }
+  function crowdPrune(nowMs) {
+    const cut = nowMs - CROWD_MAX_AGE_MS;
+    if (crowdPts.length && crowdPts[0][2] < cut) crowdPts = crowdPts.filter((p) => p[2] >= cut);
+    if (crowdPts.length > CROWD_MAX_PTS) crowdPts.splice(0, crowdPts.length - CROWD_MAX_PTS);
+    crowdThermals = crowdThermals.filter((h) => nowMs - h.ts <= CROWD_THERMAL_AGE_MS);
+  }
+  function crowdSave(nowMs, force) {
+    if (!force && nowMs - crowdLastSave < 30000) return;
+    crowdLastSave = nowMs;
+    try { localStorage.setItem(CROWD_PTS_KEY, JSON.stringify(crowdPts.map((p) => [Math.round(p[0] * 1e5) / 1e5, Math.round(p[1] * 1e5) / 1e5, p[2]]))); } catch (_) {}
+  }
+  function crowdRender() {
+    const nowMs = Date.now();
+    crowdPrune(nowMs);
+    if (!crowdEnabled) {
+      setGeoSource("crowd-line", EMPTY_FC);
+      setGeoSource("crowd-thermals", EMPTY_FC);
+      return;
+    }
+    setGeoSource("crowd-line", { type: "FeatureCollection", features: crowdPts.map((p) => ({
+      type: "Feature", geometry: { type: "Point", coordinates: [p[0], p[1]] },
+      properties: { w: Math.max(0.35, 1 - (nowMs - p[2]) / CROWD_MAX_AGE_MS * 0.65) }
+    })) });
+    setGeoSource("crowd-thermals", { type: "FeatureCollection", features: crowdThermals.map((h) => {
+      const ageMin = Math.max(0, Math.round((nowMs - h.ts) / 60000));
+      const c = Math.round(h.climb * 10) / 10;
+      return { type: "Feature", geometry: { type: "Point", coordinates: [h.lon, h.lat] }, properties: {
+        climb: c,
+        badge: "+" + c.toFixed(1).replace(".", ","),
+        altM: h.altM != null ? Math.round(h.altM) : null,
+        ageMin,
+        fade: Math.max(0.35, 1 - (nowMs - h.ts) / CROWD_THERMAL_AGE_MS * 0.65)
+      } };
+    }) });
+  }
+  function crowdAddThermal(lat, lon, climb, altM, ts) {
+    let best = null, bestD = CROWD_CLUSTER_M;
+    for (const h of crowdThermals) {
+      const d = distMeters([h.lat, h.lon], [lat, lon]);
+      if (d <= bestD) { bestD = d; best = h; }
+    }
+    if (best) {
+      best.lat = best.lat * 0.7 + lat * 0.3;
+      best.lon = best.lon * 0.7 + lon * 0.3;
+      best.climb = Math.max(best.climb * 0.6 + climb * 0.4, climb * 0.85);
+      if (altM != null) best.altM = altM;
+      best.ts = Math.max(best.ts, ts);
+      best.n++;
+    } else {
+      crowdThermals.push({ lat, lon, climb, altM, ts, n: 1 });
+    }
+  }
+  function crowdIngest(targets, isDemo) {
+    const nowMs = Date.now();
+    for (const t of (targets || [])) {
+      if (!t || !isFinite(t.lat) || !isFinite(t.lon)) continue;
+      if (t.acType !== 7) continue;                       // only paragliders (OGN aircraft type 7)
+      const ageS = (t.ageS != null && isFinite(t.ageS)) ? t.ageS : 0;
+      if (!isDemo && ageS > 300) continue;                // ignore stale fixes (> 5 min)
+      const ts = isDemo && t.ts ? t.ts : nowMs - ageS * 1000;
+      const key = crowdAnonKey(t.id);
+      const fixId = t.fixT || String(Math.round(ts / 1000));
+      if (crowdSeenFix.get(key) === fixId) continue;      // same OGN fix repeated
+      crowdSeenFix.set(key, fixId);
+      const spd = t.spdKmh;
+      const airborne = isDemo || spd == null || spd >= 8 || (t.climbMs != null && Math.abs(t.climbMs) >= 0.5);
+      if (airborne) {
+        const last = crowdPts.length ? null : null;
+        crowdPts.push([t.lon, t.lat, Math.round(ts)]);
+      }
+      // climb: reported vario >= 1.0 m/s OR altitude gain >= 1.0 m/s between consecutive fixes
+      let climb = (t.climbMs != null && isFinite(t.climbMs)) ? t.climbMs : null;
+      const prev = crowdLastFix.get(key);
+      if (prev && t.altM != null && prev.altM != null) {
+        const dt = (ts - prev.ts) / 1000;
+        if (dt >= 2 && dt <= 90) {
+          const g = (t.altM - prev.altM) / dt;
+          if (climb == null || g > climb) climb = g;
+        }
+      }
+      if (!prev || ts >= prev.ts) crowdLastFix.set(key, { lat: t.lat, lon: t.lon, altM: t.altM, ts });
+      if (airborne && climb != null && climb >= 1.0 && nowMs - ts <= CROWD_THERMAL_AGE_MS) {
+        crowdAddThermal(t.lat, t.lon, Math.min(climb, 9.9), t.altM, ts);
+      }
+    }
+    crowdPts.sort((a, b) => a[2] - b[2]);
+    crowdPrune(nowMs);
+    crowdSave(nowMs, !!isDemo);
+    crowdRender();
+  }
+  ognCrowdIngest = crowdIngest;
+  ognCrowdWantsFeed = () => crowdEnabled;
+
+  function crowdApplyVisibility() {
+    if (!mapReady) return;
+    for (const id of ["crowd-line-heat", "crowd-thermal-glow", "crowd-thermal-dot", "crowd-thermal-label"]) {
+      try { if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", crowdEnabled ? "visible" : "none"); } catch (_) {}
+    }
+  }
+  function setCrowdEnabled(on) {
+    crowdEnabled = !!on;
+    try { localStorage.setItem(CROWD_KEY, crowdEnabled ? "1" : "0"); } catch (_) {}
+    const btn = document.getElementById("togCrowd");
+    if (btn) btn.classList.toggle("on", crowdEnabled);
+    const pill = document.getElementById("crowdStatePill");
+    if (pill) pill.textContent = crowdEnabled ? "EIN" : "AUS";
+    crowdApplyVisibility();
+    crowdRender();
+    syncOgnPolling();
+    if (crowdFadeTimer) { clearInterval(crowdFadeTimer); crowdFadeTimer = null; }
+    if (crowdEnabled) crowdFadeTimer = setInterval(() => { if (!document.hidden) crowdRender(); }, 60000);
+  }
+  (function wireCrowdUi() {
+    const btn = document.getElementById("togCrowd");
+    if (btn) btn.onclick = () => setCrowdEnabled(!crowdEnabled);
+    if (btn) btn.classList.toggle("on", crowdEnabled);
+    const pill = document.getElementById("crowdStatePill");
+    if (pill) pill.textContent = crowdEnabled ? "EIN" : "AUS";
+    map.on("load", () => { crowdApplyVisibility(); crowdRender(); });
+    if (crowdEnabled) {
+      syncOgnPolling();
+      crowdFadeTimer = setInterval(() => { if (!document.hidden) crowdRender(); }, 60000);
+    }
+    window.addEventListener("pagehide", () => crowdSave(Date.now(), true));
+    // Test hooks
+    window.__injectOgnCrowdDemo = (arr, opts) => {
+      if (opts && opts.reset) { crowdPts = []; crowdThermals = []; crowdSeenFix.clear(); crowdLastFix.clear(); }
+      if (!crowdEnabled) setCrowdEnabled(true);
+      crowdIngest(arr, true);
+      return window.__getCrowdState();
+    };
+    window.__setCrowdEnabled = (on) => setCrowdEnabled(on);
+    window.__getCrowdState = () => ({
+      enabled: crowdEnabled, pts: crowdPts.length, thermals: crowdThermals.length,
+      heat: (pendingSources["crowd-line"] || EMPTY_FC).features.length,
+      markers: (pendingSources["crowd-thermals"] || EMPTY_FC).features.length,
+      buddyDots: (pendingSources["ogn-buddies"] || EMPTY_FC).features.length,
+      ognEnabled, polling: !!ognTimer, lastFetch: ognLastFetchInfo
+    });
+    window.__fetchOgnNow = async () => { await fetchOgnLive(); return ognLastFetchInfo; };
   })();
 
   // ===== AUTOMATIC DABS (dabs-today.json) — BOLD RED ACTIVE LS-R / LS-D ON WEBGL GPU =====
